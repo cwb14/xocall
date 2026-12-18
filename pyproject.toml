@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xocall"
+dynamic = ["version"]
+description = "Annotate meiotic crossovers from families, pooled gametes or genomes"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "cwb14"}]
+dependencies = ["numpy", "numba", "pandas", "scipy", "pysam", "matplotlib"]
+
+[project.urls]
+Homepage = "https://github.com/cwb14/xocall"
+Issues = "https://github.com/cwb14/xocall/issues"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+xocall = "xocall.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["xocall*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "xocall.__version__"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,18 @@
+# conda env create -f environment.yml && conda activate xocall && pip install --no-deps .
+name: xocall
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.11
+  - numpy>=1.26
+  - numba>=0.59
+  - pandas>=2.1
+  - scipy
+  - pysam>=0.22
+  - matplotlib
+  - pytest
+  - minimap2>=2.30   # splice:sr preset for short RNA-seq reads
+  - samtools>=1.17
+  - bcftools>=1.17
+  - pip
