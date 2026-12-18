@@ -1,1 +1,1 @@
-"""xocall report: biology tables, summary, methods paragraph and the overview figure of finished runs."""
+"""xocall report: biology tables, summary, methods paragraph and the figures of finished runs."""

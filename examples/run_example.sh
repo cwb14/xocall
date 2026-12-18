@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Make the tutorial's example data and run xocall on it: about 2 minutes on 4 threads, under 20 MB.
+# Make the tutorial's example data and run xocall on it: about 1 minute on 4 threads, under 20 MB.
 # usage: bash run_example.sh [FOLDER]      (default folder: xocall_example; THREADS=n changes the 4 threads)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,5 +16,5 @@ xocall family -r ref.fa.gz --vcf f2.vcf.gz --parents Hil-2,Far-1 -o f2 -t "$thre
 # long reads of pollen, with leaf as the control: crossovers on single molecules
 xocall pool -r ref.fa.gz --pool pollen=pollen.fq.gz --control leaf=leaf.fq.gz --parent2 Far-1.vcf.gz \
     -o pollen -t "$threads"
-# the three runs side by side (lines/xocall_compare.png), and genes added to the two runs made without them
+# the three runs side by side (lines/compare.png), and genes added to the two runs made without them
 xocall report lines f2 pollen --features genes.gff3

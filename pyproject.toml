@@ -5,7 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "xocall"
 dynamic = ["version"]
-description = "Annotate meiotic crossovers from families, pooled gametes or genomes"
+description = "Find meiotic crossovers in sequencing data: genetic map, recombination landscape and interference from a cross, pooled gametes or genomes"
+keywords = ["recombination", "crossover", "meiosis", "genetic map", "linkage map", "recombination rate",
+            "hotspots", "interference", "low-coverage sequencing", "long reads", "genomics", "bioinformatics"]
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]

@@ -181,7 +181,8 @@ def _clean(text: str) -> str:
 
 # ---------------------------------------------------------------- shared numbers
 
-_REASONS_SHOWN = 20          # left-out samples listed with their reason; a longer list would bury the summary
+_REASONS_SHOWN = 3           # left-out samples listed with their reason; more are counted by reason in one line
+_NOTES_ALIKE = 2             # run notes of one kind (alike but for names and numbers) written out; the rest counted
 
 
 def _counted(meta) -> int:
@@ -192,15 +193,20 @@ def _counted(meta) -> int:
 
 
 def _sample_lines(meta) -> list[str]:
-    """One sentence per offspring left out of the rates, with its reason, and per offspring kept on request."""
+    """Offspring left out of the rates: one sentence each with its reason for up to _REASONS_SHOWN of them, else
+    one line that counts them by reason and names them; then one sentence per offspring kept on request."""
     def words(flags):
         return ", ".join(f.replace("_", " ") for f in str(flags).split(",") if f != "kept")
     left = list((meta.extra or {}).get("left_out", []))
-    out = [f"{x['sample']} was left out of every rate ({words(x['flags'])}): {x['reason']}."
-           for x in left[:_REASONS_SHOWN]]
-    rest = [str(x["sample"]) for x in left[_REASONS_SHOWN:]]
-    if rest:
-        out.append(f"{len(rest)} more were left out of every rate (reasons in samples.tsv): {', '.join(rest)}.")
+    if len(left) <= _REASONS_SHOWN:
+        out = [f"{x['sample']} was left out of every rate ({words(x['flags'])}): {x['reason']}." for x in left]
+    else:
+        by: dict[str, int] = {}
+        for x in left:
+            by[words(x["flags"])] = by.get(words(x["flags"]), 0) + 1
+        kinds = "; ".join(f"{n} {k}" for k, n in sorted(by.items(), key=lambda kv: (-kv[1], kv[0])))
+        out = [f"{len(left)} offspring were left out of every rate ({kinds}): "
+               f"{', '.join(str(x['sample']) for x in left)}. samples.tsv gives the reason for each."]
     for x in (meta.extra or {}).get("kept_samples", []):
         out.append(f"{x['sample']} was counted as asked with --keep-sample" + (
             "; no check flagged it." if x["flags"] == "none" else
@@ -795,6 +801,7 @@ def _limits(meta, t: dict, nb: dict) -> list[str]:
         for _, r in pairs[~_truthy(pairs["called"])].iterrows():
             out.append(f"Pair {r[name]} was not called: {r['reason']}.")
             listed.add(f"pair {r[name]} not called")
+    kept = []
     for note in notes:
         if note.startswith(CAUTION):                                 # said first, under what was found
             continue
@@ -802,7 +809,21 @@ def _limits(meta, t: dict, nb: dict) -> list[str]:
         if assumed and "callable" in low and "assumed" in low:      # the door's note of extra['callable'], said above
             continue
         if not any(note.startswith(x) for x in listed):     # the door also notes each pair it did not call
-            out.append(f"Note from the run: {note}")
+            kept.append(note)
+    return out + _alike(kept)
+
+
+def _alike(notes: list[str]) -> list[str]:
+    """Run notes as summary lines: of notes that differ only in names and numbers (words holding a digit), the
+    first _NOTES_ALIKE are written out and the rest counted, so a run with fifty odd stretches stays readable."""
+    groups: dict[str, list[str]] = {}
+    for note in notes:
+        groups.setdefault(" ".join(w for w in note.split() if not any(c.isdigit() for c in w)), []).append(note)
+    out = []
+    for same in groups.values():
+        out += [f"Note from the run: {n}" for n in same[:_NOTES_ALIKE]]
+        if len(same) > _NOTES_ALIKE:
+            out.append(f"{len(same) - _NOTES_ALIKE} more notes of this kind are in run.json (notes).")
     return out
 
 
@@ -1094,3 +1115,23 @@ def write(outdir: str, meta, tables: dict) -> None:
         with open(path + ".tmp", "w") as fh:
             fh.write(text)
         os.replace(path + ".tmp", path)
+
+
+FIGURES_HEAD = "## Figures"
+
+
+def add_figures(outdir: str, figures: list[tuple[str, str]]) -> None:
+    """Add (or replace) the last section of summary.md: each figure of the run with its caption."""
+    path = os.path.join(outdir, "summary.md")
+    if not os.path.exists(path):
+        return
+    with open(path) as fh:
+        text = fh.read().split("\n" + FIGURES_HEAD + "\n")[0].rstrip("\n")
+    if figures:
+        text += f"\n\n{FIGURES_HEAD}\n\nEach figure is a PDF (the figure, then this caption) and a PNG.\n"
+        for name, caption in figures:
+            text += f"\n- **{name}.pdf**: {caption}"
+    tmp = path + ".tmp"
+    with open(tmp, "w") as fh:
+        fh.write(text + "\n")
+    os.replace(tmp, path)

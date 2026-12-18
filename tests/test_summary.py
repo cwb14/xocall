@@ -153,11 +153,21 @@ def test_left_out_and_kept_samples_are_named(tmp_path):
                  "- u6 was counted as asked with --keep-sample; no check flagged it."):
         assert line in found.splitlines(), line
     assert "in 198 doubled haploid lines" in methods
-    # a long list: the first 20 with their reasons, the rest by name
-    extra = {"left_out": [{"sample": f"u{i}", "flags": "outlier_count", "reason": why} for i in range(25)]}
+    # more than three: one line that counts them by reason and names them
+    extra = {"left_out": [{"sample": f"u{i}", "flags": "outlier_count" if i else "mixed_sample", "reason": why}
+                          for i in range(5)]}
     text, _, _ = _summary(_make_run(tmp_path / "many", "family", cross="gametes", extra=extra))
-    assert text.count("was left out of every rate") == 20
-    assert "5 more were left out of every rate (reasons in samples.tsv): u20, u21, u22, u23, u24." in text
+    assert "was left out of every rate" not in text
+    assert ("- 5 offspring were left out of every rate (4 outlier count; 1 mixed sample): u0, u1, u2, u3, u4. "
+            "samples.tsv gives the reason for each.") in text.splitlines()
+
+
+def test_run_notes_of_one_kind_are_counted_after_the_first_two():
+    notes = [f"The stretch chr{i}:1,000-2,{i}00 (0.0{i} Mb, {i}0 markers) is not inherited like its chromosome."
+             for i in range(1, 6)] + ["Only one parent was given."]
+    out = summary._alike(notes)
+    assert out == [f"Note from the run: {notes[0]}", f"Note from the run: {notes[1]}",
+                   "3 more notes of this kind are in run.json (notes).", "Note from the run: Only one parent was given."]
 
 
 def test_reasons_read_intact_in_methods(tmp_path):

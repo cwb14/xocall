@@ -11,7 +11,7 @@ DOORS = {
     "genomes": "historical crossovers from genomes of lines or phased haplotypes (assemblies, reads or VCF)",
     "family": "crossovers per meiosis from offspring of a cross or single gametes",
     "pool": "crossovers on single molecules from long reads of pooled gametes",
-    "report": "rebuild tables and the figure from finished runs",
+    "report": "redraw the figures and tables of finished runs; add genes, short names, or runs side by side",
 }
 
 

@@ -15,7 +15,7 @@ SIZES = {"c1": 300_000, "c2": 200_000}
 
 @pytest.fixture(autouse=True)
 def no_figure(monkeypatch):
-    """These tests are about reading tables; the overview figure has its own tests."""
+    """These tests are about reading tables; the figures have their own tests."""
     monkeypatch.setitem(sys.modules, "xocall.report.figure", None)
 
 

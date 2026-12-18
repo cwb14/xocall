@@ -1,5 +1,5 @@
 """Names a user gives (samples, offspring, lines, chromosomes) read back as written through `xocall report`: the
-tables it reads, summary.md, the landscape and map, and the overview figure of each design."""
+tables it reads, summary.md, the landscape and map, and the figures of each design."""
 import glob
 import gzip
 import json
@@ -8,7 +8,7 @@ import os
 import numpy as np
 import pytest
 
-from test_figure import make_genomes_run
+from test_figure import make_genomes_run, texts
 from test_figure_family import make_family_run
 from test_figure_pool import make_pool_run
 from xocall.report import figure as F
@@ -64,14 +64,19 @@ def rename_samples(d, mapping):
 
 
 def _drawn_texts(d):
-    """Every text of the run's overview figure and its legend, drawn again from the tables `xocall report` wrote."""
+    """Every text of the run's figures, drawn again from the tables `xocall report` wrote."""
     import importlib
     run = pipeline.load_run(d)
-    layout = importlib.import_module(f"xocall.report.layout_{run['meta'].design}")
+    mod = importlib.import_module(f"xocall.report.figure_{run['meta'].design}")
+    import matplotlib.pyplot as plt
+    out = []
     with F.rc_context(F.style()):
-        dr = layout.build(run)
-        texts = [t for t, _ in F.text_boxes(dr.page.fig)]
-    return texts, F.legend_text(dr), dr
+        for make in mod.FIGURES:
+            fig = make(run)
+            if fig is not None:
+                out += texts(fig)
+                plt.close(fig.canvas.fig)
+    return out
 
 
 def test_genomes_lines_keep_their_names(tmp_path):
@@ -83,11 +88,10 @@ def test_genomes_lines_keep_their_names(tmp_path):
     assert run["pairs"]["x"].tolist()[0] == "001"
     assert set(run["landscape"]["chrom"]) == {"01", "2.10"}
     assert set(run["tracts"]["chrom"]) <= {"01", "2.10"}
-    texts, legend, dr = _drawn_texts(d)
-    assert {"01", "2.10"} <= set(texts)                         # chromosome names
-    assert any("1e5" in t for t in texts) and any("001" in t for t in texts)
-    assert not any(t in ("100000", "100000.0", "2.1") for t in texts)          # names never as numbers
-    assert dr.numbers.get("lineage_1e5") > 0
+    shown = _drawn_texts(d)
+    assert {"01", "2.10"} <= set(shown)                         # chromosome names
+    assert any("1e5" in t for t in shown) and any("001" in t for t in shown)
+    assert not any(t in ("100000", "100000.0", "2.1") for t in shown)          # names never as numbers
 
 
 def test_family_offspring_named_001_to_012_are_counted_and_drawn_once(tmp_path):
@@ -102,8 +106,9 @@ def test_family_offspring_named_001_to_012_are_counted_and_drawn_once(tmp_path):
     with open(os.path.join(d, "summary.md")) as fh:
         summary = fh.read()
     assert "in 11 F1 offspring" in summary and "003 was left out" in summary
-    texts, legend, dr = _drawn_texts(d)
-    assert dr.numbers.get("n_units") == 12 and dr.numbers.get("n_counted_units") == 11
+    shown = _drawn_texts(d)
+    assert all(shown.count(n) == 2 for n in names.values())      # a row for each parent's meiosis
+    assert "parent A\n11 offspring" in shown and "1 left out" in shown
 
 
 def test_pool_sample_and_control_keep_their_names(tmp_path):
@@ -113,10 +118,9 @@ def test_pool_sample_and_control_keep_their_names(tmp_path):
     run = pipeline.load_run(d)
     assert run["samples"]["sample"].tolist() == ["007", "1.50"]
     assert set(run["landscape"]["chrom"]) == {"c1", "c2"}
-    texts, legend, dr = _drawn_texts(d)
-    assert "007" in texts and "1.50" in texts
-    assert "7.0" not in texts and "7" not in texts
-    assert "rate_007" in dr.numbers and "rate_1.50" in dr.numbers
+    shown = _drawn_texts(d)
+    assert "007" in shown and "1.50" in shown
+    assert "7.0" not in shown and "7" not in shown
 
 
 def test_a_control_named_na_is_a_name(tmp_path):
@@ -125,8 +129,7 @@ def test_a_control_named_na_is_a_name(tmp_path):
     pipeline.build([d], window=W)
     run = pipeline.load_run(d)
     assert run["samples"]["sample"].tolist() == ["pollen", "NA"]
-    texts, legend, dr = _drawn_texts(d)
-    assert "NA" in texts
+    assert "NA" in _drawn_texts(d)
 
 
 def test_names_in_crossovers_stay_text(tmp_path):

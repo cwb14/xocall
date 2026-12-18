@@ -10,7 +10,7 @@ from xocall import cli, model
 from xocall.biology import hotspots, landscape
 from xocall.pool import _constants as K
 from xocall.pool import power, windows
-from xocall.report import layout_compare, pipeline, tables
+from xocall.report import figure_compare, pipeline, tables
 from xocall.simulate.genome import random_genome
 from xocall.simulate.pool import simulate_pool
 
@@ -135,7 +135,7 @@ def test_report_uses_the_chance_of_each_window(tmp_path):
     with open(os.path.join(d, "landscape.tsv")) as fh:
         head = "".join(x for x in fh if x.startswith("#"))
     assert all(x in head for x in (windows.COLUMNS))
-    assert np.allclose(layout_compare.relative_landscape(pipeline.load_run(d), W)["rate"].dropna(),
+    assert np.allclose(figure_compare.relative_landscape(pipeline.load_run(d))["rate"].dropna(),
                        pd.to_numeric(land["rate"], errors="coerce").dropna(), rtol=1e-4)
     gmap = run["map"]
     assert gmap["cM"].max() == pytest.approx(40 * 2, rel=0.03)

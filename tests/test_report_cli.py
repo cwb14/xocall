@@ -17,7 +17,7 @@ W = 100_000
 
 @pytest.fixture(autouse=True)
 def no_figure(monkeypatch):
-    """These tests are about the tables and the summary; the overview figure has its own tests."""
+    """These tests are about the tables and the summary; the figures have their own tests."""
     monkeypatch.setitem(sys.modules, "xocall.report.figure", None)
 
 
@@ -78,7 +78,7 @@ def test_report_rebuilds_tables(tmp_path):
         log = fh.read()
     assert "report" in log
     if not _figure_built():
-        assert log.count("overview figure") == 2                # one line per report run
+        assert log.count("figures: not available") == 2         # one line per report run
 
 
 def test_report_two_runs_kept_separate(tmp_path):
@@ -100,15 +100,15 @@ def test_report_two_runs_kept_separate(tmp_path):
     assert "historical" in sg and "cM/Mb" not in sg.split("## What this data could not show")[0]
     assert "cM/Mb" in sf
     if not _figure_built():
-        assert not os.path.exists(os.path.join(g, "xocall_report.pdf"))
+        assert not os.path.exists(os.path.join(g, "crossovers.pdf"))
 
 
 def test_load_run_contract(tmp_path):
     d = _make_run(tmp_path / "fam", "family", cross="bc")
     pipeline.build(d)
     run = pipeline.load_run(d)
-    assert set(run) == {"meta", "outdir", "label", "work", "crossovers", "exposure", "window", "landscape", "hot",
-                        "cold", "info", "map", "historical_map", "interference", "features", "power", "samples",
+    assert set(run) == {"meta", "outdir", "label", "work", "names", "crossovers", "exposure", "window", "landscape",
+                        "hot", "cold", "info", "map", "historical_map", "interference", "features", "power", "samples",
                         "tracts", "clock", "pairs", "short_tracts", "files", "absent", "track_exposure",
                         "power_all"}
     assert run["files"] == dict.fromkeys(("blocks", "switches", "nocall", "reads_evidence", "complex_reads",
@@ -288,8 +288,8 @@ def test_figure_not_drawn_yet_leaves_tables_and_summary(tmp_path, monkeypatch):
     class NotDrawnYet(NotImplementedError):
         pass
 
-    def draw(runs, prefix):
-        raise NotDrawnYet("the overview figure of family runs is not drawn yet")
+    def draw(runs):
+        raise NotDrawnYet("the figures of family runs are not drawn yet")
 
     fake.NotDrawnYet, fake.draw = NotDrawnYet, draw
     monkeypatch.setitem(sys.modules, "xocall.report.figure", fake)
@@ -297,4 +297,4 @@ def test_figure_not_drawn_yet_leaves_tables_and_summary(tmp_path, monkeypatch):
     assert cli.main(["report", d]) == 0
     assert os.path.exists(os.path.join(d, "summary.md"))
     with open(os.path.join(d, "xocall.log")) as fh:
-        assert "overview figure: the overview figure of family runs is not drawn yet" in fh.read()
+        assert "figures: the figures of family runs are not drawn yet" in fh.read()

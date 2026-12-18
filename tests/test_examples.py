@@ -94,9 +94,6 @@ def _claims(example):
     out["leaf"] = f"The {control['reads']} leaf reads show no switch"
     out["pool width"] = f"placed within {_width(np.median(ok['width']))}"
     out["pool rate"] = f"{100 * pool['crossovers_per_mb']:,.0f} cM/Mb"
-
-    cmp = pd.read_csv(example / "lines" / "xocall_compare_numbers.tsv", sep="\t").set_index("key")["value"]
-    out["compare"] = f"only {int(cmp['n_windows'])} windows of {int(cmp['window']) // 1_000} kb in common"
     return out
 
 
@@ -112,9 +109,11 @@ NUMBER = re.compile(r"(?<![\w\-.,])\d[\d,]*(?:\.\d+)?(?![\w\-])")
 
 def test_run_example_script(example):
     for run in RUNS:
-        for f in ("crossovers.tsv", "summary.md", "xocall_report.png"):
+        for f in ("crossovers.tsv", "summary.md", "crossovers.png", "crossovers.pdf", "resolution.png"):
             assert (example / run / f).is_file(), f"{run}/{f}"
-    assert (example / "lines" / "xocall_compare.png").is_file()
+    for f in ("lines/switches.png", "lines/compare.png", "f2/map.png", "f2/interference.png", "pollen/reads.png",
+              "pollen/control.png"):
+        assert (example / f).is_file(), f
     size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(example) for f in fs)
     assert size < MAX_BYTES, f"the example wrote {size:,} bytes"
 

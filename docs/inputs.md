@@ -64,6 +64,8 @@ How well wrong markers are found depends on depth. A stretch of several wrong ma
 
 | What you have | What you get | Command |
 |---|---|---|
-| One or more finished runs | the tables and figures again, genes or repeats added, and the runs side by side | `xocall report OUT1 OUT2 --features genes.gff3` |
+| One finished run | its tables and figures again in seconds, with genes or repeats added | `xocall report OUT --features genes.gff3` |
+| A run whose chromosomes or samples have long names | the figures with the names you choose | `xocall report OUT --names names.tsv` |
+| Several finished runs of one species | each run redrawn, and their landscapes side by side | `xocall report OUT1 OUT2` |
 
-Several runs of one species are drawn side by side in `xocall_compare.pdf` in the first folder.
+`names.tsv` has two tab-separated columns: a name as the run has it (a chromosome, sample, line or parent) and the name to show, for example `NC_003070.9` and `Chr1`. A parent that was not named is `parent 1` or `parent 2`. Only the figures change; the tables keep the names of your files. Several runs of one species are drawn side by side in `compare.pdf` in the first folder.

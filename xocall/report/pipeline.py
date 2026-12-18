@@ -1,7 +1,8 @@
 """xocall report OUT [OUT ...]: recompute every biology table of finished runs from crossovers.tsv,
-work/exposure.npz and run.json, write summary.md and methods.md, then draw the overview figure.
+work/exposure.npz and run.json, write summary.md and methods.md, then draw the figures.
 
-Several run directories each keep their own tables; the figure draws them as separate labeled tracks.
+Several run directories each keep their own tables and figures; their landscapes are also drawn side by side
+(compare.pdf in the first directory).
 """
 import contextlib
 import importlib
@@ -225,7 +226,7 @@ def load_run(outdir: str) -> dict:
            "hot": regions("hotspots.bed"), "cold": regions("coldspots.bed"), "info": rep.get("info", {}),
            "map": tsv("map.tsv"), "historical_map": tsv("historical_map.tsv"),
            "interference": tsv("interference.tsv"), "features": tsv("features.tsv"),
-           "track_exposure": _track_exposure(d, meta)}
+           "track_exposure": _track_exposure(d, meta), "names": rep.get("names") or {}}
     run.update(_door_tables(d))
     run["power"], run["power_all"] = _power(run["power"], meta.design)
     run["files"] = _files(d)
@@ -319,7 +320,7 @@ def write_run(run: dict) -> None:
         elif os.path.exists(path):
             os.remove(path)
     rep = {"window": run["window"], "info": run["info"], "features": run.get("feature_files", []),
-           "absent": run["absent"]}
+           "absent": run["absent"], "names": run.get("names") or {}}
     tmp = os.path.join(d, "work", REPORT_JSON + ".tmp")
     with open(tmp, "w") as fh:
         json.dump(rep, fh, indent=1, default=lambda o: o.item() if hasattr(o, "item") else str(o))
@@ -348,6 +349,49 @@ def _dir_log(outdir: str):
         h.close()
 
 
+def read_names(path: str) -> dict:
+    """The names to show in figures, from a table of two tab-separated columns: a name as xocall writes it (a
+    chromosome, a sample, a parent, or 'parent 1' / 'parent 2' for a parent that was not named) and the name to
+    show. Lines starting with '#' and empty lines are skipped."""
+    out = {}
+    try:
+        with open(path) as fh:
+            for i, line in enumerate(fh, 1):
+                line = line.rstrip("\n")
+                if not line.strip() or line.startswith("#"):
+                    continue
+                f = line.split("\t")
+                if len(f) != 2 or not f[0] or not f[1].strip():
+                    raise SystemExit(f"xocall report: --names {path}, line {i}: expected two tab-separated columns "
+                                     f"(the name in the run, the name to show), found {len(f)}")
+                out[f[0]] = f[1].strip()
+    except OSError as e:
+        raise SystemExit(f"xocall report: cannot read --names {path}: {e.strerror}") from None
+    return out
+
+
+def _previous(d: str, key: str):
+    p = os.path.join(d, "work", REPORT_JSON)
+    if not os.path.exists(p):
+        return None
+    with open(p) as fh:
+        return json.load(fh).get(key)
+
+
+def _known_names(run: dict) -> set:
+    """Every name of a run that a figure can show: chromosomes, samples, lines, parents."""
+    meta = run["meta"]
+    known = {str(c) for c in meta.chrom_sizes} | {"parent 1", "parent 2"}
+    known |= {str(v) for v in ((meta.extra or {}).get("parent_names") or {}).values()}
+    known |= {str(v) for v in (meta.extra or {}).get("haplotypes") or []}
+    for key in ("samples", "pairs"):
+        t = run.get(key)
+        for col in ("sample", "x", "y"):
+            if t is not None and col in t:
+                known |= set(t[col].astype(str))
+    return known | set(run["crossovers"]["unit"].astype(str))
+
+
 def _previous_features(d: str) -> list[str]:
     """Feature files used by the last report of this run, if they still exist."""
     p = os.path.join(d, "work", REPORT_JSON)
@@ -361,17 +405,25 @@ def _previous_features(d: str) -> list[str]:
     return [f for f in old if os.path.exists(f)]
 
 
-def build(outdirs: list[str] | str, features: list[str] | None = None, window: int | None = None) -> None:
-    """Compute and write every table, summary.md and methods.md for each run directory, then draw the
-    overview figure of all of them (into the first directory) when the figure module is available."""
+def build(outdirs: list[str] | str, features: list[str] | None = None, window: int | None = None,
+          names: str | None = None) -> None:
+    """Compute and write every table, summary.md and methods.md for each run directory, then draw each run's
+    figures into its directory (and the comparison of several runs into the first) when the figure module is
+    available."""
     outdirs = [outdirs] if isinstance(outdirs, str) else list(outdirs)
     if not outdirs:
         raise SystemExit("xocall report: give at least one output folder")
+    shown = read_names(names) if names else None
     for d in outdirs:
         with _dir_log(d):
             fs = [os.path.abspath(f) for f in features] if features else _previous_features(os.path.abspath(d))
             _LOG.info(f"report: {os.path.abspath(d)}")
             run = compute_run(d, fs, window)
+            run["names"] = shown if shown is not None else _previous(os.path.abspath(d), "names") or {}
+            unknown = sorted(set(run["names"]) - _known_names(run))
+            if shown is not None and unknown:
+                _LOG.warning(f"--names: {len(unknown)} name(s) are not in {run['label']} and change nothing there: "
+                             + ", ".join(unknown[:5]) + (" ..." if len(unknown) > 5 else ""))
             write_run(run)
             # tables the door should have written; features.tsv (none asked for) and a genomes map (none can be
             # made) are explained in summary.md only
@@ -387,30 +439,29 @@ def build(outdirs: list[str] | str, features: list[str] | None = None, window: i
     with _dir_log(outdirs[0]):
         if len(runs) > 1 and not set.intersection(*[set(r["exposure"].chrom_sizes) for r in runs]):
             _LOG.warning("the runs share no chromosome names, so no comparison figure is drawn; each run keeps its "
-                         "own tables, summary and figure. Check that they were run on the same reference with the "
+                         "own tables, summary and figures. Check that they were run on the same reference with the "
                          "same chromosome names")
         try:
             figure = importlib.import_module("xocall.report.figure")
         except ModuleNotFoundError as e:
             if e.name != "xocall.report.figure":
                 raise
-            _LOG.info("overview figure: not available in this version of xocall; tables and summary were written")
+            _LOG.info("figures: not available in this version of xocall; tables and summary were written")
             return
-        prefix = os.path.join(os.path.abspath(outdirs[0]), "xocall_report")
         try:
-            figure.draw(runs, prefix)
-        except getattr(figure, "NotDrawnYet", ()) as e:            # no layout for this kind of run yet
-            _LOG.info(f"overview figure: {e}")
+            done = figure.draw(runs)
+        except figure.NotDrawnYet as e:                             # no figures for this kind of run yet
+            _LOG.info(f"figures: {e}")
             return
         except Exception as e:                                      # a fault in the drawing, not in the run
-            for ext in (".pdf", ".png", "_numbers.tsv"):            # no figure of an earlier report stays behind
-                if os.path.exists(prefix + ext):
-                    os.remove(prefix + ext)
-            _LOG.warning(f"overview figure: drawing failed ({figure.first_line(e)}), so no figure was written; the "
-                         "tables and summary are complete (the error is in xocall.log)")
-            _LOG.debug("overview figure: the error while drawing\n" + traceback.format_exc().rstrip())
+            _LOG.warning(f"figures: drawing failed ({figure.first_line(e)}); the tables and summary are complete "
+                         "(the error is in xocall.log)")
+            _LOG.debug("figures: the error while drawing\n" + traceback.format_exc().rstrip())
             return
-        _LOG.info(f"overview figure: {prefix}.pdf and {prefix}.png")
+        for d, figs in done.items():
+            summary.add_figures(d, figs)
+            if figs:
+                _LOG.info(f"figures in {d}: " + ", ".join(f"{name}.pdf" for name, _ in figs) + " (each also as .png)")
 
 
 # ---------------------------------------------------------------- command line
@@ -418,17 +469,21 @@ def build(outdirs: list[str] | str, features: list[str] | None = None, window: i
 def add_arguments(p) -> None:
     p.add_argument("outdirs", nargs="+", metavar="OUT",
                    help="output folder of a finished genomes, family or pool run; several folders (e.g. one "
-                        "species studied two ways) keep their own tables and figures, and their comparison is "
-                        "drawn into xocall_compare.pdf in the first")
+                        "species studied two ways) keep their own tables and figures, and their landscapes are "
+                        "drawn side by side into compare.pdf in the first")
     p.add_argument("--features", action="append", metavar="F",
                    help="GFF3 or BED file of features (genes, repeats, ...) for crossover enrichment; repeat the "
                         "option for several files (default: the files of the last report of that run, if any)")
     p.add_argument("--window", type=int, metavar="N",
                    help="landscape window in bp (default: the smallest round size holding "
                         f"{K.MIN_MEAN_COUNT} crossovers per window on average)")
+    p.add_argument("--names", metavar="TSV",
+                   help="names to show in the figures: two tab-separated columns, a name as the run has it (a "
+                        "chromosome, sample, line or parent; 'parent 1' for a parent that was not named) and the "
+                        "name to show, e.g. NC_003070.9 and Chr1 (default: the names of the last report of that run)")
 
 
 def main(args) -> int:
     get_logger(getattr(args, "verbose", False))
-    build(args.outdirs, args.features, args.window)
+    build(args.outdirs, args.features, args.window, args.names)
     return 0
