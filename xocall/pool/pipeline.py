@@ -48,7 +48,7 @@ import pandas as pd
 import pysam
 from scipy.special import expit
 
-from .. import constants, model, refs, samplesheet
+from .. import constants, layout, model, refs, samplesheet
 from ..run import Run
 from . import _constants as K
 from . import call, copies, foreign, power, qc, reads
@@ -893,7 +893,7 @@ def main(args) -> int:
         out = run.outdir
         df = xo if len(xo) else model.empty_crossovers().assign(sample=pd.Series(dtype=str))
         model.write_crossovers(df, out)
-        path = os.path.join(out, CONTROL_TABLE)
+        path = layout.place(out, CONTROL_TABLE)
         if controls:
             # its columns are those of crossovers.tsv, written the same way
             t = xo_control if len(xo_control) else df.iloc[:0]
@@ -905,14 +905,14 @@ def main(args) -> int:
         elif os.path.exists(path):             # of an earlier run with a control
             os.remove(path)
         _concat_parts(model.TSV_HEADER + "\n" + "\t".join(COMPLEX_COLUMNS) + "\n", cx_parts,
-                      os.path.join(out, "complex_reads.tsv"), gz=False)
+                      layout.place(out, "complex_reads.tsv"), gz=False)
         for df, f in ((pd.DataFrame(rows, columns=SAMPLE_COLUMNS), "samples.tsv"),
                       (pd.DataFrame(copy_rows, columns=COPY_COLUMNS), "read_twice.tsv")):
-            df.to_csv(os.path.join(out, f), sep="\t", index=False, na_rep="NA", float_format="%.6g",
+            df.to_csv(layout.place(out, f), sep="\t", index=False, na_rep="NA", float_format="%.6g",
                       lineterminator="\n")
-        reads.write_markers_bed(sites.assign(ps=st.ps)[st.keep], os.path.join(out, "markers.bed.gz"))
-        reads.write_markers_bed(dropped, os.path.join(out, "markers_dropped.bed.gz"), DROPPED_EXTRA)
-        for df, path, header in ((power.table(planted.get(planted_in, {}), spans, *n_plant), os.path.join(out, "power.tsv"),
+        reads.write_markers_bed(sites.assign(ps=st.ps)[st.keep], layout.place(out, "markers.bed.gz"))
+        reads.write_markers_bed(dropped, layout.place(out, "markers_dropped.bed.gz"), DROPPED_EXTRA)
+        for df, path, header in ((power.table(planted.get(planted_in, {}), spans, *n_plant), layout.place(out, "power.tsv"),
                                   power.header(extra["min_side_bp"])),
                                  (power.planted_table({k: planted[k] for k in sorted(planted, key=planted_in.__ne__)}), os.path.join(run.work, "planted.tsv"),
                                   power.PLANTED_HEADER)):
@@ -921,9 +921,9 @@ def main(args) -> int:
                 df.to_csv(fh, sep="\t", index=False, na_rep="NA", float_format="%.6g", lineterminator="\n")
             os.replace(path + ".tmp", path)
         model.write_nocall(exposure, out, NOCALL_REASON)
-        add_failed_stretches(os.path.join(out, "nocall.bed"))
+        add_failed_stretches(layout.find(out, "nocall.bed"))
         exposure.save(os.path.join(run.work, "exposure.npz"))
-        _concat_parts("\t".join(EVIDENCE_COLUMNS) + "\n", ev_parts, os.path.join(out, "reads_evidence.tsv.gz"), gz=True)
+        _concat_parts("\t".join(EVIDENCE_COLUMNS) + "\n", ev_parts, layout.place(out, "reads_evidence.tsv.gz"), gz=True)
         model.write_meta(meta, out)
 
     def finish_empty(reason: str) -> int:

@@ -10,6 +10,7 @@ import pytest
 from xocall import cli, model
 from xocall.biology import summary
 from xocall.family import pipeline, qc
+from xocall.samplesheet import Sample
 from xocall.simulate.family import simulate_family
 
 from test_family_e2e import _ref, _run
@@ -148,7 +149,7 @@ def test_nocall_names_the_true_reason(tmp_path):
     status[np.flatnonzero(pos == 6_520)] = "excess_depth"
     m = pd.DataFrame({"chrom": "c1", "pos": pos, "status": status})
     got = pipeline._nocall(ex, {}, {}, [], str(tmp_path), pipeline._sites_by_chrom(m, ex), {"c1": [(0, 10)]})
-    rows = [x.split("\t") for x in (tmp_path / "nocall.bed").read_text().splitlines() if x[0] != "#"]
+    rows = [x.split("\t") for x in (tmp_path / "details" / "nocall.bed").read_text().splitlines() if x[0] != "#"]
     assert rows == [["c1", "0", "1000", "no_observed_offspring"],
                     ["c1", "6000", "9500", "markers_left_out:segregation_not_shown"],
                     ["c1", "9800", "10000", "no_observed_offspring"], ["c2", "0", "1000", "no_sites"]]
@@ -251,7 +252,7 @@ def no_mapping(monkeypatch):
 
 @pytest.mark.parametrize("cross,n,parents,refused", [
     ("f1", 10, (), True), ("f1", 15, (), False), ("f1", 10, (("P", "parent1"),), False), ("dh", 1, (), True),
-    ("dh", 10, (), False), ("auto", 10, (), False), ("auto", 1, (), True), ("dh", 1, (("P", "parent1"),), False)])
+    ("dh", 10, (), False), ("dh", 1, (("P", "parent1"),), False)])
 def test_small_family_is_refused_before_mapping(tmp_path, no_mapping, cross, n, parents, refused):
     ref, _ = _ref(tmp_path, {"c1": 5_000})
     argv = ["family", "-r", ref, "-s", _sheet(tmp_path, n, parents), "-o", str(tmp_path / "out"), "--cross", cross]
@@ -259,8 +260,14 @@ def test_small_family_is_refused_before_mapping(tmp_path, no_mapping, cross, n, 
         _run(argv)
     if refused:
         assert f"{n} offspring" in str(e.value) and not (tmp_path / "out").exists()
-    elif cross == "auto":
-        assert "too few to tell two outbred parents" in (tmp_path / "out" / "xocall.log").read_text()
+
+
+def test_small_family_of_unknown_cross():
+    def kids(n):
+        return [Sample(f"k{i}", "offspring", ["f.vcf"], "vcf") for i in range(n)]
+    assert "too few to tell two outbred parents" in pipeline._check_size(kids(10), "auto")
+    with pytest.raises(SystemExit, match="1 offspring"):
+        pipeline._check_size(kids(1), "auto")
 
 
 @pytest.mark.parametrize("cross,parents,said", [

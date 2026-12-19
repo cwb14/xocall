@@ -19,7 +19,7 @@ Simulated reads and assemblies hold no repeats or assembly errors; real genomes 
 | The same 192 plants thinned to 0.2x, one parent sequenced | 98% | 99% | 74 kb |
 | Arabidopsis F2, 24 to 48 plants, one parent sequenced | 91-100% | 91-99% | 13-15 kb |
 | Arabidopsis F2, 36 to 48 plants, no parent sequenced | 90-100% | 88-98% | 16-31 kb |
-| Rice F2, 47 plants at 1x, parents sequenced / no parent | 94-98% / 94-98% | 98-99% / 96-98% | 6 kb / 6 kb |
+| Rice F2, 47 plants at 1x, parents sequenced / no parent | 94-99% / 94-99% | 98-99% / 96-98% | 6 kb / 6 kb |
 | The same rice plants thinned to 0.2x, parents sequenced | 93-98% | 98-99% | 24 kb |
 | Rice F2, 24 of the plants at 1x, parents sequenced | 95-98% | 98-99% | 5 kb |
 | Arabidopsis doubled haploids, 10 lines at 1x, both parents as assemblies | 100% | 100% | 1.5 kb |
@@ -32,15 +32,15 @@ A family is limited by how many offspring it has for its read depth: the offspri
 
 | Run | Found, every place | Real, every call | Found, sure places | Real, sure places |
 |---|---|---|---|---|
-| 47 plants at 1x, parents | 94% (1,349 of 1,441) | 98% (1,349 of 1,380) | 98% (1,281 of 1,306) | 99% (1,284 of 1,295) |
-| 47 plants at 1x, no parent | 94% | 96% | 98% | 98% |
+| 47 plants at 1x, parents | 94% (1,355 of 1,441) | 98% (1,355 of 1,386) | 99% (1,287 of 1,306) | 99% (1,290 of 1,301) |
+| 47 plants at 1x, no parent | 94% | 96% | 99% | 98% |
 | 47 plants at 0.2x, parents | 93% | 98% | 98% | 99% |
 | 24 plants at 1x, parents | 95% | 98% | 98% | 99% |
 
 - **"Sure places" leave out where the truth could not decide.** These are 140 spots where 4 or more plants break at the same place (3% of the genome), and about 40 short stretches per plant with a second genotype inside. Many plants breaking at one spot points to duplicated or misplaced sequence, not to crossovers. xocall's calls there were right 4 times in 5.
 - **Shorter stretches are not counted as crossovers.** The truth holds 196 stretches under 100 kb, typically 13 kb, 4 to 5 per plant; xocall called 3 of their 388 ends. Counted as crossovers they would lower "found" to 76%. They are not pairs of crossovers. Chance would put 0.2 such pairs in a plant. In 191 of the 196 the plant goes from heterozygous to Nipponbare-like and back, or the reverse, and never to 93-11-like, which crossovers would do as often. Read depth inside is a third lower or higher. They sit where other plants show the same thing. They fit sequence that is in one place in Nipponbare and elsewhere in 93-11.
-- **Two crossovers 100 to 500 kb apart in one plant are found less often** (91%) than lone ones (99%).
-- **The cross type.** With both parents, xocall names the F2 by itself from the reads of all three runs: the inbred 93-11 parent looks heterozygous at a fifth of the sites where the parents differ (collapsed repeats), so it reads the cross from the offspring at the well-covered sites where both parents are homozygous (about 16% : 59% : 25% of the three genotypes). The 24-plant run without `--cross` gave the same crossovers as with it. Without a parent the run stops and asks for `--cross`, naming all five cross types, since with 47 plants at 1x a site that segregates 1:2:1 is hardly ever recognized. Given `--cross f2`, the run without a parent opened with "Caution:".
+- **Two crossovers 100 to 500 kb apart in one plant are found less often** (92%) than lone ones (99%).
+- **The cross type.** With both parents, xocall names the F2 by itself from the reads of all three runs: the inbred 93-11 parent looks heterozygous at a fifth of the sites where the parents differ (collapsed repeats), so it reads the cross from the offspring at the well-covered sites where both parents are homozygous (about 16% : 59% : 25% of the three genotypes). The 24-plant run without `--cross` gave the same crossovers as with it. Without both parents xocall asks for `--cross` before it maps anything, because at 1x a site that segregates 1:2:1 is hardly ever recognized.
 - **Intervals.** 92-93% of the stated intervals held the truth.
 
 **Doubled haploids.** At 1x per line, all 60 published crossovers were found, no call was extra, and 59 of the 60 stated intervals held the published position.

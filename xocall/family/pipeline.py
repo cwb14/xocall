@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 import pysam
 
-from .. import constants, model, refs, samplesheet
+from .. import constants, layout, model, refs, samplesheet
 from ..biology import landscape
 from ..run import Run
 from . import _constants as fc
@@ -40,7 +40,7 @@ SHORT_NOTE = (
     "# gene or tag), so it may as well be a tract or an artifact. Neither kind is counted as crossovers; run.json\n"
     "# gives the map length the undecided ones could add (undecided_map_cm)\n")
 _COUNTS_VERSION = 9               # raised whenever the cached step 'counts' or 'calls' would come out different:
-_CALLS_VERSION = 11                # folders written by earlier code are recomputed from that step on, never reused
+_CALLS_VERSION = 12                # folders written by earlier code are recomputed from that step on, never reused
 _SEED = 1                         # fixed seed: the planted crossovers are the same in every run
 _READ_LEN_SAMPLE = 1000           # reads looked at for the read length of a BAM
 
@@ -65,8 +65,9 @@ def add_arguments(p) -> None:
                    help="barcoded single-cell BAM (CB tag) of gametes of one F1; repeatable")
     p.add_argument("-o", "--outdir", required=True, metavar="DIR", help="output folder")
     p.add_argument("--cross", default="auto", choices=CROSS_CHOICES,
-                   help="design: f1 (two heterozygous parents), f2, bc (backcross), ril, dh, gametes; auto infers "
-                        "it and stops when the data cannot tell [auto]")
+                   help="design: f1 (two heterozygous parents), f2, bc (backcross), ril, dh, gametes. Needed for reads "
+                        "of offspring without both parents; else auto infers it and stops when the data cannot tell "
+                        "[auto]")
     p.add_argument("--keep-sample", action="append", metavar="NAME[,NAME...]",
                    help="count these offspring whatever the sample checks say (too_little_data, mixed_sample, "
                         "outlier_count, not_inbred, duplicate); their flags stay in samples.tsv, marked kept; "
@@ -150,6 +151,21 @@ def _check_size(samples: list, cross: str) -> str | None:
     if cross == "f1":
         raise SystemExit(f"xocall family: {few}")
     return few + "; this run goes on only if the cross turns out to be another one"
+
+
+def _need_cross(samples: list, cross: str) -> None:
+    """Ask for the cross type before anything is mapped. Reads of a family without both parents seldom show it, and mapping
+    them first takes hours. Called variants (VCF) are quick to read, so there the data are asked."""
+    if (cross != "auto" or {s.role for s in samples} >= {"parent1", "parent2"}
+            or not any(s.role == "offspring" and s.kind in ("fastq", "bam") for s in samples)):
+        return
+    raise SystemExit("xocall family: which cross is this? Reads of the offspring without both parents seldom show it. "
+                     "Add one of these to the command:\n"
+                     "  --cross f2    offspring of a selfed (or intercrossed) F1\n"
+                     "  --cross bc    backcross: F1 x one of its parents\n"
+                     "  --cross ril   recombinant inbred lines\n"
+                     "  --cross dh    doubled haploids\n"
+                     "  --cross f1    outcross: offspring of two heterozygous parents")
 
 
 def _parents_note(samples: list, cross: str) -> str | None:
@@ -840,7 +856,7 @@ def _nocall(exposure: model.Exposure, gaps: dict, ambiguous: dict, away: list, o
         else:
             reason.append(_why_unseen(str(c), int(s), int(e), sites) if sites is not None else "no_observed_offspring")
     nc["reason"] = reason
-    path = os.path.join(outdir, "nocall.bed")
+    path = layout.place(outdir, "nocall.bed")
     with open(path + ".tmp", "w") as fh:
         fh.write(_NOCALL_HEAD)
         nc.to_csv(fh, sep="\t", index=False, header=False, lineterminator="\n")
@@ -884,16 +900,17 @@ def _write_tables(run, xo, short, blocks, markers_df, samples_df, power_df, seg,
                   sites=None, away=(), shared=None):
     out = run.outdir
     model.write_crossovers(xo, out)
-    with open(os.path.join(out, "short_tracts.tsv") + ".tmp", "w") as fh:
+    path = layout.place(out, "short_tracts.tsv")
+    with open(path + ".tmp", "w") as fh:
         fh.write(model.TSV_HEADER + "\n" + SHORT_NOTE)
         short.to_csv(fh, sep="\t", index=False, float_format="%.6g", lineterminator="\n")
-    os.replace(os.path.join(out, "short_tracts.tsv") + ".tmp", os.path.join(out, "short_tracts.tsv"))
+    os.replace(path + ".tmp", path)
     _tsv(samples_df, os.path.join(out, "samples.tsv"))
-    _tsv(markers_df, os.path.join(out, "markers.tsv.gz"), compression="gzip")
-    _tsv(blocks, os.path.join(out, "blocks.tsv.gz"), compression="gzip")
-    _tsv(power_df, os.path.join(out, "power.tsv"))
-    _tsv(seg, os.path.join(out, "segregation.tsv"))
-    _tsv(sites if sites is not None else pd.DataFrame(columns=qc.SITE_COLUMNS), os.path.join(out, "shared_sites.tsv"))
+    _tsv(markers_df, layout.place(out, "markers.tsv.gz"), compression="gzip")
+    _tsv(blocks, layout.place(out, "blocks.tsv.gz"), compression="gzip")
+    _tsv(power_df, layout.place(out, "power.tsv"))
+    _tsv(seg, layout.place(out, "segregation.tsv"))
+    _tsv(sites if sites is not None else pd.DataFrame(columns=qc.SITE_COLUMNS), layout.place(out, "shared_sites.tsv"))
     meta.extra["nocall_bp"] = _nocall(exposure, gaps, amb, away, out, _sites_by_chrom(markers_df, exposure), shared)
     exposure.save(os.path.join(run.work, "exposure.npz"))
     for t, ex in by_track.items():
@@ -940,6 +957,7 @@ def main(args) -> int:
     roles = {s.name: s.role for s in samples}
     if not any(s.role == "gametes" for s in samples):     # the cells of a barcoded BAM are known only after counting
         _kept_names(args, [s for s, r in roles.items() if r == "offspring"])
+    _need_cross(samples, args.cross)
     small, assumed = _check_size(samples, args.cross), _parents_note(samples, args.cross)
     run = Run(args.outdir, "family", args.verbose)
     log = run.log

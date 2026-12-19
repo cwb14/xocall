@@ -72,7 +72,7 @@ def test_artifact_flips_haplotype(tmp_path):
 
 
 def _windows(out, bam):
-    m = pd.read_csv(os.path.join(out, "markers.bed.gz"), sep="\t", skiprows=1, header=None)
+    m = pd.read_csv(os.path.join(out, "details", "markers.bed.gz"), sep="\t", skiprows=1, header=None)
     p, ps = m[1].to_numpy(), m[5].to_numpy()
     win = {}
     with pysam.AlignmentFile(bam) as bf:
@@ -93,7 +93,7 @@ def test_one_haplotype_stretches_dropped(runm):
     sites = pd.read_csv(os.path.join(out, "work", "markers.tsv.gz"), sep="\t")
     inside = sites[((sites["pos"] >= SHORT[0]) & (sites["pos"] < SHORT[1])) |
                    ((sites["pos"] >= LONG[0]) & (sites["pos"] < LONG[1]))]
-    dropped = pd.read_csv(os.path.join(out, "markers_dropped.bed.gz"), sep="\t")
+    dropped = pd.read_csv(os.path.join(out, "details", "markers_dropped.bed.gz"), sep="\t")
     bal = dropped[dropped["reason"] == "allele_balance"]
     assert len(inside) >= 35 and set(inside["pos"]) <= set(bal["start"])
     assert len(dropped) - len(inside) <= 3

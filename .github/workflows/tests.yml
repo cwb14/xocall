@@ -1,0 +1,29 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-file: environment.yml
+          create-args: pytest-xdist
+          cache-environment: true
+      - run: pip install --no-deps .
+      - name: the tutorial's example
+        run: bash examples/run_example.sh "$RUNNER_TEMP/example"
+      - name: tests
+        run: pytest -q -n 4 --dist loadfile
+        env:
+          NUMBA_NUM_THREADS: 1

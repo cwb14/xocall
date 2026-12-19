@@ -133,6 +133,13 @@ SPARSE_P = VECTOR_COLLISION_P
 # (Poisson, the level of VECTOR_COLLISION_P), else it is scattered misplaced markers that vouch for each other where
 # other markers are missing, and leaves.
 
+SPARSE_DENSITY = 0.5
+# However many loci there are, a stretch with at least half the loci per bp of its chromosome is not sparse. The density
+# of sound sequence varies far more than Poisson: with thousands of loci a stretch 5% below the average is already
+# "significantly" below it, and in real families (rice and Arabidopsis F2 at about 1x) a third of all windows as wide as
+# the reach of linkage fail SPARSE_P alone, against 6 to 9% that hold less than half the average. Half is a convention,
+# the one by which nocall.bed says that a stretch lacks markers (pipeline._why_unseen).
+
 MISPLACED_LIST_MAX = 10
 # At most ten stretches that the reference has in the wrong place get a sentence in the notes (the longest first),
 # so that a draft assembly with many does not fill the summary; run.json lists all of them.

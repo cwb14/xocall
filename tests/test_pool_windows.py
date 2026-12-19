@@ -218,7 +218,7 @@ def test_run_records_plantings_and_control_calls(tmp_path):
     assert list(pl.columns) == power.PLANTED_COLUMNS and set(pl["sample"]) == {"pollen"}
     yes = lambda c: pl[c].astype(str).eq("True")
     assert (yes("called") | ~yes("found")).all() and (yes("detectable") | ~yes("called")).all()
-    xo, ctl = model.read_crossovers(out), tables.read_table(os.path.join(out, "control_crossovers.tsv"))
+    xo, ctl = model.read_crossovers(out), tables.read_table(os.path.join(out, "details", "control_crossovers.tsv"))
     assert list(ctl.columns) == list(xo.columns) and set(ctl["sample"]) == {"leaf"} and set(xo["sample"]) == {"pollen"}
     assert sorted(ctl["unit"]) == sorted(xo["unit"]) and len(xo) > 20
     assert set(windows.COLUMNS) <= set(tables.read_table(os.path.join(out, "landscape.tsv")).columns)

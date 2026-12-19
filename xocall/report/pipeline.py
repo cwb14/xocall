@@ -14,11 +14,11 @@ import traceback
 import numpy as np
 import pandas as pd
 
-from .. import model
+from .. import layout, model, refs
 from ..biology import _constants as K
 from ..biology import features as feat
 from ..biology import geneticmap, hotspots, interference, landscape, summary
-from ..log import get_logger
+from ..log import Format, get_logger
 from ..pool import windows
 from . import tables
 
@@ -74,12 +74,12 @@ def _read_regions(path: str) -> pd.DataFrame:
 def _inputs(outdir: str) -> tuple[str, model.RunMeta, pd.DataFrame, model.Exposure]:
     d = os.path.abspath(outdir)
     for f in ("run.json", "crossovers.tsv", os.path.join("work", "exposure.npz")):
-        if not os.path.exists(os.path.join(d, f)):
-            raise SystemExit(f"xocall report: {os.path.join(d, f)} is missing. Point to the output folder of a "
+        if not os.path.exists(layout.find(d, f)):
+            raise SystemExit(f"xocall report: {layout.find(d, f)} is missing. Point to the output folder of a "
                              "finished 'xocall genomes', 'family' or 'pool' run (or rerun that command).")
     meta = model.read_meta(d)
     if meta.design not in ("genomes", "family", "pool"):
-        raise SystemExit(f"xocall report: {os.path.join(d, 'run.json')} has an unknown design '{meta.design}'")
+        raise SystemExit(f"xocall report: {layout.find(d, 'run.json')} has an unknown design '{meta.design}'")
     return d, meta, read_crossovers(d), model.Exposure.load(os.path.join(d, "work", "exposure.npz"))
 
 
@@ -119,7 +119,7 @@ def _track_exposure(d: str, meta: model.RunMeta) -> dict[str, model.Exposure]:
 def _door_tables(d: str) -> dict:
     out = {}
     for key, name in DOOR_TABLES.items():
-        path = os.path.join(d, name)
+        path = layout.find(d, name)
         out[key] = tables.read_table(path) if os.path.exists(path) else None
     return out
 
@@ -152,7 +152,7 @@ def _files(d: str) -> dict[str, str | None]:
     """Absolute path of each large table, None when the run has none (or an empty file)."""
     out = {}
     for key, name in LARGE_FILES.items():
-        path = os.path.join(d, name)
+        path = layout.find(d, name)
         out[key] = path if os.path.exists(path) and os.path.getsize(path) > 0 else None
     return out
 
@@ -210,7 +210,7 @@ def load_run(outdir: str) -> dict:
             rep = json.load(fh)
 
     def tsv(name):
-        p = os.path.join(d, name)
+        p = layout.find(d, name)
         return tables.read_table(p) if os.path.exists(p) else None
 
     def regions(name):
@@ -314,7 +314,7 @@ def write_run(run: dict) -> None:
     _bed_regions(run["cold"], "cold", os.path.join(d, "coldspots.bed"))
     for key, name in (("map", "map.tsv"), ("historical_map", "historical_map.tsv"),
                       ("interference", "interference.tsv"), ("features", "features.tsv")):
-        path = os.path.join(d, name)
+        path = layout.place(d, name)
         if run[key] is not None:
             _atomic_tsv(run[key], path, feat.missable_header(run[key]) if key == "features" else None)
         elif os.path.exists(path):
@@ -340,7 +340,7 @@ def _dir_log(outdir: str):
         get_logger(False)
     h = logging.FileHandler(path, mode="a")
     h.setLevel(logging.DEBUG)
-    h.setFormatter(logging.Formatter("%(asctime)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S"))
+    h.setFormatter(Format("%(asctime)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S"))
     _LOG.addHandler(h)
     try:
         yield
@@ -376,6 +376,16 @@ def _previous(d: str, key: str):
         return None
     with open(p) as fh:
         return json.load(fh).get(key)
+
+
+def _short_names(meta: model.RunMeta) -> dict:
+    """Chr1, Chr2, ... for chromosomes named by accession, from the headers of the run's reference if it is still there."""
+    ref = str(meta.inputs[0]) if meta.inputs else ""
+    try:
+        return refs.short_names(ref, list(meta.chrom_sizes)) if os.path.exists(ref) else {}
+    except (OSError, ValueError) as e:
+        _LOG.debug(f"no short chromosome names from {ref}: {e}")
+        return {}
 
 
 def _known_names(run: dict) -> set:
@@ -418,8 +428,10 @@ def build(outdirs: list[str] | str, features: list[str] | None = None, window: i
         with _dir_log(d):
             fs = [os.path.abspath(f) for f in features] if features else _previous_features(os.path.abspath(d))
             _LOG.info(f"report: {os.path.abspath(d)}")
+            layout.tidy(os.path.abspath(d))
             run = compute_run(d, fs, window)
-            run["names"] = shown if shown is not None else _previous(os.path.abspath(d), "names") or {}
+            given = shown if shown is not None else _previous(os.path.abspath(d), "names") or {}
+            run["names"] = {**_short_names(run["meta"]), **given}
             unknown = sorted(set(run["names"]) - _known_names(run))
             if shown is not None and unknown:
                 _LOG.warning(f"--names: {len(unknown)} name(s) are not in {run['label']} and change nothing there: "
@@ -480,7 +492,9 @@ def add_arguments(p) -> None:
     p.add_argument("--names", metavar="TSV",
                    help="names to show in the figures: two tab-separated columns, a name as the run has it (a "
                         "chromosome, sample, line or parent; 'parent 1' for a parent that was not named) and the "
-                        "name to show, e.g. NC_003070.9 and Chr1 (default: the names of the last report of that run)")
+                        "name to show, e.g. NC_003070.9 and Chr1 (default: the names of the last report of that run; "
+                        "chromosomes named by accession are shown as Chr1, Chr2, ... when the reference's headers say "
+                        "which they are)")
 
 
 def main(args) -> int:

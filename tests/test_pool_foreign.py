@@ -251,7 +251,7 @@ def _pool(tmp, n_reads, read_len=10_000, size=600_000, co=0.0, seed=72, div=0.00
     out = str(tmp / "out")
     assert _run("-r", p["ref"], "--pool", f"pollen={p['pool']}", "--parent1", p["hap1"], "--parent2", p["hap2"],
                 "-o", out, "-t", "4", *args) == 0
-    dropped = pd.read_csv(os.path.join(out, "markers_dropped.bed.gz"), sep="\t", skiprows=1, header=None)[1].to_numpy() \
+    dropped = pd.read_csv(os.path.join(out, "details", "markers_dropped.bed.gz"), sep="\t", skiprows=1, header=None)[1].to_numpy() \
         if model.read_meta(out).extra["markers_dropped"] else np.zeros(0, np.int64)
     sites = pd.read_csv(os.path.join(out, "work", "markers.tsv.gz"), sep="\t")["pos"].to_numpy()
     return p, out, model.read_crossovers(out), model.read_meta(out), dropped, sites
@@ -273,7 +273,7 @@ def test_collapsed_copies(tmp_path):
     # (a conversion tract at a read end just over 2 kb long is the simulator's own and may pass)
     truth = pd.read_csv(p["truth"], sep="\t")
     assert set(xo["unit"]) <= set(truth["read"])
-    nc = pd.read_csv(os.path.join(out, "nocall.bed"), sep="\t", header=None)
+    nc = pd.read_csv(os.path.join(out, "details", "nocall.bed"), sep="\t", header=None)
     nc = nc[nc[3].str.startswith("markers_fail")]
     masked = [(np.minimum(nc[2], b) - np.maximum(nc[1], a)).clip(lower=0).sum() for _, a, b, _ in st]
     assert min(masked) > 0.5 * 8000 and sum(masked) > 0.8 * 8000 * len(st)      # one marker kept splits a stretch
@@ -297,7 +297,7 @@ def test_foreign_read_ends(tmp_path):
     truth = pd.read_csv(p["truth"], sep="\t")
     ends = set(truth["read"][(truth["kind"] == "foreign_end") & truth["read"].str.startswith("pool")])
     assert len(ends) > 30 and not set(xo["unit"]) & ends and dropped.size == 0
-    cx = pd.read_csv(os.path.join(out, "complex_reads.tsv"), sep="\t", comment="#")
+    cx = pd.read_csv(os.path.join(out, "details", "complex_reads.tsv"), sep="\t", comment="#")
     aside = set(cx["read"][cx["reason"].isin(["fits_neither", "multiple_switches"])])
     assert len(ends & aside) > 0.6 * len(ends)
     assert meta.extra["cm_per_mb_lower"] == 0 and 0.002 < meta.extra["foreign_end_share"]["pollen"] < 0.04

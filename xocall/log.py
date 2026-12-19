@@ -2,11 +2,16 @@
 import logging
 import sys
 
+from . import layout
+
 NAME = "xocall"
 
 
-class _Format(logging.Formatter):
+class Format(logging.Formatter):
+    """Warnings and errors marked, and the files of a run named with their folder."""
+
     def formatMessage(self, record):
+        record.message = layout.point(record.message)
         if record.levelno >= logging.WARNING:
             record.message = f"{record.levelname}: {record.message}"
         return super().formatMessage(record)
@@ -23,11 +28,11 @@ def get_logger(verbose: bool = False, logfile: str | None = None) -> logging.Log
     log.propagate = False
     screen = logging.StreamHandler(sys.stderr)
     screen.setLevel(logging.DEBUG if verbose else logging.INFO)
-    screen.setFormatter(_Format("[xocall %(asctime)s] %(message)s", datefmt="%H:%M:%S"))
+    screen.setFormatter(Format("[xocall %(asctime)s] %(message)s", datefmt="%H:%M:%S"))
     log.addHandler(screen)
     if logfile:
         fh = logging.FileHandler(logfile, mode="a")
         fh.setLevel(logging.DEBUG)
-        fh.setFormatter(_Format("%(asctime)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S"))
+        fh.setFormatter(Format("%(asctime)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S"))
         log.addHandler(fh)
     return log

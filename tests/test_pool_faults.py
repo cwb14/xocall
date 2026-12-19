@@ -25,7 +25,7 @@ def _run(argv):
 
 def _windows(out, bam):
     """Read name -> windows (start, end) per phase set of the markers used (markers.bed.gz)."""
-    m = pd.read_csv(os.path.join(out, "markers.bed.gz"), sep="\t", skiprows=1, header=None)
+    m = pd.read_csv(os.path.join(out, "details", "markers.bed.gz"), sep="\t", skiprows=1, header=None)
     sites = {c: (g[1].to_numpy(), g[5].to_numpy()) for c, g in m.groupby(0)}
     win = {}
     with pysam.AlignmentFile(bam) as bf:
@@ -67,7 +67,7 @@ def test_bad_markers_dropped(bad):
     assert bad["rc"] == 0
     out = bad["out"]
     planted_bad = pd.read_csv(bad["bad_markers"], sep="\t")
-    dropped = pd.read_csv(os.path.join(out, "markers_dropped.bed.gz"), sep="\t")
+    dropped = pd.read_csv(os.path.join(out, "details", "markers_dropped.bed.gz"), sep="\t")
     assert list(dropped.columns) == ["#chrom", "start", "end", "a1", "a2", "phase_set", "reason", "reads",
                                      "observed", "expected"]
     assert len(planted_bad) >= 20
@@ -79,7 +79,7 @@ def test_bad_markers_dropped(bad):
     meta = model.read_meta(out)
     assert meta.extra["markers_dropped"] == len(planted_bad)
     assert any("markers dropped" in n for n in meta.notes)
-    used = pd.read_csv(os.path.join(out, "markers.bed.gz"), sep="\t", skiprows=1, header=None)
+    used = pd.read_csv(os.path.join(out, "details", "markers.bed.gz"), sep="\t", skiprows=1, header=None)
     assert not set(zip(used[0], used[1])) & set(zip(planted_bad["chrom"], planted_bad["pos"]))
     truth = pd.read_csv(bad["truth"], sep="\t")
     callable_ = _in_window(truth, _windows(out, os.path.join(out, "work", "pollen.bam")))
@@ -156,12 +156,12 @@ def test_phase_error_flagged(phase):
     assert K.HOTSPOT_MAX_CM / 100 < br[0]["max_share"] < 0.1
     assert any("recurrent switch site" in n and "phase error" in n for n in meta.notes)
     # the site's markers form a phase set of their own, between the sets on either side
-    m = pd.read_csv(os.path.join(out, "markers.bed.gz"), sep="\t", skiprows=1, header=None)
+    m = pd.read_csv(os.path.join(out, "details", "markers.bed.gz"), sep="\t", skiprows=1, header=None)
     sets = [m.loc[m[1] < br[0]["start"], 5], m.loc[(m[1] >= br[0]["start"]) & (m[1] <= br[0]["end"]), 5],
             m.loc[m[1] > br[0]["end"], 5]]
     assert [x.nunique() for x in sets] == [1, 1, 1] and len({x.iloc[0] for x in sets}) == 3
     # the marker check, redone within the broken phase sets, keeps the good markers around the site
-    dropped = pd.read_csv(os.path.join(out, "markers_dropped.bed.gz"), sep="\t")
+    dropped = pd.read_csv(os.path.join(out, "details", "markers_dropped.bed.gz"), sep="\t")
     assert not (abs(dropped["start"] - cut) < 10_000).any()
     sm = pd.read_csv(os.path.join(out, "samples.tsv"), sep="\t").iloc[0]
     assert sm["recurrent_switch_reads"] == len(flagged) and sm["crossover_reads"] == len(ok)
@@ -177,7 +177,7 @@ def test_phase_error_rate(phase):
     lo, hi = _garwood(sm["expected_crossovers"])
     assert len(callable_) > 100
     assert lo <= len(callable_) <= hi, (sm["expected_crossovers"], len(callable_))
-    with open(os.path.join(out, "run.json")) as fh:
+    with open(os.path.join(out, "details", "run.json")) as fh:
         assert json.load(fh)["extra"]["phase_breaks"]
 
 

@@ -23,7 +23,7 @@ def test_help_lists_four_commands(capsys):
 def test_version(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--version"])
-    assert "xocall 0.1.0" in capsys.readouterr().out
+    assert "xocall 0.2.0" in capsys.readouterr().out
 
 
 def test_not_built_door_exits_clearly(monkeypatch):

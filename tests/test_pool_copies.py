@@ -140,13 +140,13 @@ def test_run_with_molecules_read_twice(twice):
     p, out = twice
     truth = pd.read_csv(p["truth"], sep="\t")
     s = pd.read_csv(os.path.join(out, "samples.tsv"), sep="\t").set_index("sample")
-    t = pd.read_csv(os.path.join(out, "read_twice.tsv"), sep="\t")
+    t = pd.read_csv(os.path.join(out, "details", "read_twice.tsv"), sep="\t")
     assert list(t.columns) == pipeline.COPY_COLUMNS
     mol = lambda x: x.str.removesuffix("_again")
     assert t.groupby("sample").size().to_dict() == s["read_twice"].to_dict() and (s["read_twice"] > 100).all()
     assert (mol(t["read"]) == mol(t["kept"])).mean() > 0.97 and (t["read"] != t["kept"]).all()
     long = truth[(truth["kind"] == "read_twice") & (truth["end"] - truth["pos"] > 8000)]
-    cx = pd.read_csv(os.path.join(out, "complex_reads.tsv"), sep="\t", comment="#")
+    cx = pd.read_csv(os.path.join(out, "details", "complex_reads.tsv"), sep="\t", comment="#")
     split = set(mol(cx.loc[cx["reason"] == "supplementary", "read"]))
     long = long[~mol(long["read"]).isin(split)]
     assert mol(long["read"]).isin(mol(t["read"])).mean() > 0.95

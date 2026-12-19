@@ -12,8 +12,8 @@ from xocall.simulate.genome import mutate, random_genome, simulate_reads, write_
 
 from test_family_call import TOL
 
-OUTPUTS = ["crossovers.tsv", "crossovers.bed", "short_tracts.tsv", "samples.tsv", "markers.tsv.gz", "blocks.tsv.gz",
-           "power.tsv", "nocall.bed", "segregation.tsv", "shared_sites.tsv", "run.json", "work/exposure.npz",
+OUTPUTS = ["crossovers.tsv", "crossovers.bed", "details/short_tracts.tsv", "samples.tsv", "details/markers.tsv.gz", "details/blocks.tsv.gz",
+           "details/power.tsv", "details/nocall.bed", "details/segregation.tsv", "details/shared_sites.tsv", "details/run.json", "work/exposure.npz",
            "xocall.log"]
 
 
@@ -210,7 +210,7 @@ def test_empty_inputs(tmp_path):
     assert _run(["family", "-r", ref, "--vcf", vcf, "--parents", "P1,P2", "-o", out]) == 0
     xo = model.read_crossovers(out)
     assert len(xo) == 0
-    for f in ("samples.tsv", "nocall.bed", "run.json", "work/exposure.npz", "power.tsv"):
+    for f in ("samples.tsv", "details/nocall.bed", "details/run.json", "work/exposure.npz", "details/power.tsv"):
         assert os.path.exists(os.path.join(out, f)), f
     with open(os.path.join(out, "xocall.log")) as fh:
         assert "no site segregates" in fh.read()

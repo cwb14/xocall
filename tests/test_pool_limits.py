@@ -78,7 +78,7 @@ def test_parent_alignment_equals_assembly(pool):
     for name, q in (("fa", p), ("paf", paf)):
         assert _run("-r", p["ref"], "--pool", p["pool"], "--parent1", f"P1={q['hap1']}", "--parent2", f"P2={q['hap2']}",
                     "-o", d / name, "-t", 2) == 0
-    a, b = (_table(d / x, "markers.bed.gz") for x in ("fa", "paf"))
+    a, b = (_table(d / x, "details/markers.bed.gz") for x in ("fa", "paf"))
     assert len(a) > 1000 and a.equals(b)
     a, b = (_table(d / x, "crossovers.tsv") for x in ("fa", "paf"))
     assert len(a) > 10 and a.equals(b)
@@ -93,7 +93,7 @@ def test_parent_reads_same_with_any_threads(pool):
     for t in (1, 4):
         assert _run("-r", p["ref"], "--pool", p["pool"], "--parent1", d / "hap1.fq.gz", "--parent2", d / "hap2.fq.gz",
                     "-o", d / f"t{t}", "-t", t) == 0
-    a, b = (_table(d / f"t{t}", "markers.bed.gz") for t in (1, 4))
+    a, b = (_table(d / f"t{t}", "details/markers.bed.gz") for t in (1, 4))
     assert len(a) > 1000 and a.equals(b)
 
 

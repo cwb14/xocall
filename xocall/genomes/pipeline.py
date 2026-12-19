@@ -45,7 +45,7 @@ import numpy as np
 import pandas as pd
 import pysam
 
-from .. import __version__, align, model, plantings, refs, samplesheet
+from .. import __version__, align, layout, model, plantings, refs, samplesheet
 from ..intervals import merge_iv, subtract
 from ..run import Run
 from . import _constants as K
@@ -106,7 +106,7 @@ def add_arguments(p) -> None:
     p.add_argument("-t", "--threads", type=int, default=4, metavar="N", help="threads [4]")
     p.add_argument("--call-uncertain", action="store_true",
                    help="also call the pairs the caller cannot tell from genomes that share no recent ancestry "
-                   "(status 'cannot tell' in pairs.tsv); they are marked uncertain. "
+                   "(status 'cannot tell' in details/pairs.tsv); they are marked uncertain. "
                    + (CANNOT_TELL_CASES + ". " + UNCERTAIN_RISK).replace("%", "%%")
                    + ". Pairs refused as no mosaic are never called")
     p.add_argument("--features", action="append", metavar="FILE",
@@ -208,7 +208,7 @@ def rec_rate_from_run(outdir: str) -> tuple[float, float]:
     try:
         meta = model.read_meta(outdir)
     except FileNotFoundError:
-        raise SystemExit(f"xocall genomes: --map {outdir}: no run.json there; give the output folder of a finished "
+        raise SystemExit(f"xocall genomes: --map {outdir}: no details/run.json there; give the output folder of a finished "
                          "family or pool run")
     if meta.design not in ("family", "pool"):
         raise SystemExit(f"xocall genomes: --map needs the output folder of a family or pool run; {outdir} is a "
@@ -1257,7 +1257,7 @@ def main(args) -> int:
 
     # planted crossovers: power, and the LOD drop of each pair's switch intervals
     pw, junctions, planting = _power(run, called, lmin, args.threads, mem)
-    _write_tsv(pw, os.path.join(run.outdir, "power.tsv"), [
+    _write_tsv(pw, layout.place(run.outdir, "power.tsv"), [
         f"found: a new switch less than the {lmin:,}-bp minimum block from the planted junction (new: the pair's "
         "own call of the two joined units has no switch of the same orientation with an overlapping support "
         f"interval there); interval_coverage: found junctions inside the {K.SUPPORT_LOD:g}-LOD core interval of "
@@ -1336,8 +1336,8 @@ def main(args) -> int:
         pd.Series(dtype=bool)
     head = _interval_header(cal, cal_run)
     model.write_crossovers(ev, run.outdir)
-    _rewrite_first_line(os.path.join(run.outdir, "crossovers.tsv"), f"{model.TSV_HEADER}; {head}")
-    _write_tsv(psw, os.path.join(run.outdir, "switches.tsv.gz"), [
+    _rewrite_first_line(os.path.join(run.outdir, "crossovers.tsv"), layout.point(f"{model.TSV_HEADER}; {head}"))
+    _write_tsv(psw, layout.place(run.outdir, "switches.tsv.gz"), [
         f"{model.TSV_HEADER[2:]}; {head}", "the switches of every called pair; event_id: the distinct crossover "
         f"each joined (crossovers.tsv); prob: the chance that its two blocks are of the states called; filter: PASS or "
         f"{K.INTERMEDIATE} (prob below 0.5: the identical block may owe its few SNVs to older ancestry)"])
@@ -1347,7 +1347,7 @@ def main(args) -> int:
     bl = [r.blocks.assign(pair=n) for n, r in called.items() if len(r.blocks)]
     blocks = pd.concat(bl, ignore_index=True).reindex(columns=BLOCK_FILE_COLUMNS) if bl else \
         pd.DataFrame({c: pd.Series(dtype=object) for c in BLOCK_FILE_COLUMNS})
-    _write_tsv(blocks, os.path.join(run.outdir, "blocks.tsv.gz"), [model.TSV_HEADER[2:]])
+    _write_tsv(blocks, layout.place(run.outdir, "blocks.tsv.gz"), [model.TSV_HEADER[2:]])
     del bl, blocks
     expo = model.Exposure(chrom_sizes)
     per, trs = {}, []
@@ -1364,7 +1364,7 @@ def main(args) -> int:
                               np.concatenate([old[1]] + [u.ends for u in us]))
         del whole
     tr = pd.concat(trs, ignore_index=True) if trs else clock.tracts({}, args.mu, rec_rate, lmin)
-    _write_tsv(tr, os.path.join(run.outdir, "tracts.tsv"), [
+    _write_tsv(tr, layout.place(run.outdir, "tracts.tsv"), [
         model.TSV_HEADER[2:],
         "tracts: identical blocks; extent = the minimum block plus the reference length of what the block holds "
         "beyond it; switch_ends = ends that are "
@@ -1379,7 +1379,7 @@ def main(args) -> int:
         "clock_snvs: core_snv / core_callable x the stretch at risk of a breakpoint, extent - "
         f"{lmin} x (2 - switch_ends / 2); summed in clock.tsv"])
     ck = clock.summary(tr, ev, lmin)
-    _write_tsv(ck, os.path.join(run.outdir, "clock.tsv"), [
+    _write_tsv(ck, layout.place(run.outdir, "clock.tsv"), [
         "breakpoints: PASS distinct crossovers the pair shows. breakpoints_per_snv = clock_breakpoints / "
         "clock_snvs, an estimate of r / mu under the pairwise SMC (r_e / mu under selfing) needing neither rate: "
         "each tract counts switch_ends / 2 breakpoints, cut tracts enter as censored observations; "
@@ -1393,7 +1393,7 @@ def main(args) -> int:
     expo.save(os.path.join(run.work, "exposure.npz"))
     model.write_nocall(expo, run.outdir, NOCALL_REASON)
     pt = _pair_table(plist, results, ev, status, cal)
-    _write_tsv(pt, os.path.join(run.outdir, "pairs.tsv"), [
+    _write_tsv(pt, layout.place(run.outdir, "pairs.tsv"), [
         "every pair compared; status: called, uncertain (called with --call-uncertain although the caller cannot "
         "tell it from genomes that share no recent ancestry), cannot tell (not called for that reason) or not "
         "called; reason: why not called, or for an uncertain pair why the caller cannot tell; note: a caution on a "

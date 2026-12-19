@@ -9,6 +9,7 @@ import pandas as pd
 import scipy
 from scipy import stats
 
+from .. import layout
 from ..family import _constants as FK
 from ..genomes import _constants as GK
 from ..pool import _constants as PK
@@ -767,6 +768,10 @@ def _limits(meta, t: dict, nb: dict) -> list[str]:
     if (meta.design == "pool" and _control(meta) is None and not any("chimera" in x for x in notes)):
         out.append("Rates are upper limits: no control library was given, so false crossover reads from molecules joined "
                    "in the library were neither measured nor subtracted.")
+    if meta.design == "pool" and nb["n_pass"]:
+        out.append("Where along the chromosomes pooled reads place the hot and cold regions has not been confirmed on "
+                   "real data: in the one test of xocall on real pollen (Arabidopsis) the map agreed only weakly with that "
+                   "of an F2 of the same cross. Trust the overall rate more than the landscape.")
     if t.get("map") is not None and nb["n_pass"]:
         out.append("Two crossovers inside one gap between markers (or inside one read) look like none, so the map "
                    "and the rates are a lower bound where markers are sparse.")
@@ -887,6 +892,9 @@ def _next(meta, t: dict, nb: dict) -> list[tuple[str, str]]:
     return rows
 
 
+_CHROMS_NAMED = 40          # most chromosomes whose short names are spelled out: as many as a figure draws
+
+
 def _summary_text(meta, t: dict) -> str:
     nb = _numbers(meta, t)
     title = {"genomes": "historical crossovers between genomes", "family": "crossovers per meiosis",
@@ -895,7 +903,11 @@ def _summary_text(meta, t: dict) -> str:
              f"Run folder `{os.path.basename(t['outdir'])}`, xocall {meta.version}. Rates are in {nb['unit']}"
              f"{' (per meiosis)' if nb['unit'] == 'cM/Mb' and meta.design == 'family' else ''}"
              f"{' (per molecule, from reads)' if meta.design == 'pool' else ''}. Coordinates are 0-based, "
-             "half-open.", "", "## What was found", ""]
+             "half-open."]
+    short = {c: t["names"][c] for c in meta.chrom_sizes if c in (t.get("names") or {}) and t["names"][c] != c}
+    if 0 < len(short) <= _CHROMS_NAMED:
+        lines += ["", "In the figures, " + ", ".join(f"{v} is {c}" for c, v in short.items()) + "."]
+    lines += ["", "## What was found", ""]
     lines += [f"- {s}" for s in _found(meta, t, nb)]
     lines += ["", "## What this data could not show", ""]
     lim = _limits(meta, t, nb)
@@ -1113,7 +1125,7 @@ def write(outdir: str, meta, tables: dict) -> None:
     for name, text in (("summary.md", _summary_text(meta, t)), ("methods.md", _methods_text(meta, t))):
         path = os.path.join(outdir, name)
         with open(path + ".tmp", "w") as fh:
-            fh.write(text)
+            fh.write(layout.point(text))
         os.replace(path + ".tmp", path)
 
 

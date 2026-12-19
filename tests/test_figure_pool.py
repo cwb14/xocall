@@ -269,7 +269,7 @@ def test_extreme_sizes_render(tmp_path, case):
 def test_parents_are_called_by_their_names(tmp_path):
     import json
     d = make_pool_run(tmp_path / "p", {"c1": 1_000_000})
-    p = os.path.join(d, "run.json")
+    p = os.path.join(d, "details", "run.json")
     with open(p) as fh:
         meta = json.load(fh)
     meta["extra"]["parent_names"] = {"parent2": "Far-1"}

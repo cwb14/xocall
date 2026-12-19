@@ -72,7 +72,7 @@ def test_methods_has_versions_and_counts(tmp_path):
     d = _make_run(tmp_path / "f", "family", cross="bc", tools={"minimap2": "2.31-r1270", "bcftools": "bcftools 1.25"})
     _, methods, run = _summary(d)
     n_pass = int((run["crossovers"]["filter"] == "PASS").sum())
-    assert "xocall 0.1.0" in methods
+    assert "xocall 0.2.0" in methods
     assert "minimap2 2.31-r1270" in methods and "bcftools 1.25" in methods
     assert f"{n_pass:,}" in methods
     body = methods.strip()
@@ -710,7 +710,7 @@ def test_example_round_wording(tmp_path):
     assert "about 0.0116 false calls expected among them" in text and "of them expected" not in text
     assert text.count("100% of the crossovers") == 1 and "shorter than the overall rate" not in text
     assert "lie below the overall rate" not in methods and "which hold 100% of the crossovers" in methods
-    assert "Reads set aside (complex_reads.tsv): 11 aligned in two places (chimeric molecules), and 1 of the " \
+    assert "Reads set aside (details/complex_reads.tsv): 11 aligned in two places (chimeric molecules), and 1 of the " \
            "control." in text
     assert summary._fold_range(pd.Series([1.91, 1.86])) == "at 1.9 times their chromosome's average"
     assert summary._fold_range(pd.Series([1.91])) == "at 1.9 times its chromosome's average"

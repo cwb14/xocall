@@ -795,7 +795,8 @@ def planted_classes(ro, ao, rho: float, called, seed: int = 0) -> np.ndarray:
 
 def _ask(why: str, candidates: list[str]) -> SystemExit:
     return SystemExit(f"xocall family: cannot tell the cross type from the data: {why}. "
-                      f"Set it with --cross ({' or '.join(candidates)}).")
+                      f"Set it with --cross ({' or '.join(candidates)}) and run the command again; the steps already done "
+                      "are reused.")
 
 
 @njit(cache=True)

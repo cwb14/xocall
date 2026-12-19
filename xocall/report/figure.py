@@ -28,7 +28,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.colors import to_rgb
 from matplotlib.figure import Figure
 
-from .. import __version__
+from .. import __version__, layout
 from .tables import iter_bed, iter_table  # noqa: F401  streaming readers, used by the figure modules
 
 _LOG = logging.getLogger("xocall")
@@ -228,6 +228,9 @@ class Fig:
     caption: str
     files: list[str] = field(default_factory=list)
 
+    def __post_init__(self):
+        self.caption = layout.point(self.caption)
+
 
 def _wrap(text: str, width_px: float, renderer, prop) -> list[str]:
     words, lines, cur = text.split(), [], ""
@@ -394,6 +397,7 @@ def rate_strips(cv: Canvas, pl: Plan, run: dict, tops: list[float], label: str |
             ax.set_xticks(ticks)
             ax.set_xticklabels([f"{t / div:g}" for t in ticks])
             ax.set_yticks([0, top])
+            ax.get_yticklabels()[1].set_va("top")               # inside the strip, clear of the label of the row above
             if j:
                 ax.set_yticklabels([])
             elif i == 0 or label:

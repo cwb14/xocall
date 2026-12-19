@@ -35,13 +35,13 @@ The offspring of a cross show the crossovers of their parents' meioses. You get 
 | An outcross whose parents were not sequenced, with a relative of each | one map for each parent | `xocall family -r ref.fa --vcf f1.vcf.gz --relative1 R1 --relative2 R2 --cross f1 -o OUT` |
 | An outcross with no parent and no relative | two maps, named A and B | `xocall family -r ref.fa --vcf f1.vcf.gz --cross f1 -o OUT` |
 | RNA-seq allele counts of the offspring in a VCF | the same as from DNA, in expressed genes | as in the first row: expression data are recognized from the uneven depth |
-| Reads of each offspring (FASTQ, BAM or CRAM; short, long or RNA-seq), parents as reads, assemblies or VCF columns | the same as from a VCF | `xocall family -r ref.fa -s family.tsv -o OUT` |
+| Reads of each offspring (FASTQ, BAM or CRAM; short, long or RNA-seq), parents as reads, assemblies or VCF columns | the same as from a VCF | `xocall family -r ref.fa -s family.tsv --cross f2 -o OUT`; `--cross` is needed when a parent is missing |
 | Gametes genotyped one by one (sperm, pollen nuclei, microspores) as haploid VCF columns | one map of the individual that made them | `xocall family -r ref.fa --vcf gametes.vcf.gz --parents P1,P2 -o OUT` |
 | Single-cell sequencing of gametes in one BAM with cell barcodes (CB tag) | the same | `xocall family -r ref.fa -s cells.tsv -o OUT`, with the BAM in role `gametes` and the parents as VCF columns |
 
 A VCF may come straight from `bcftools mpileup` or a gVCF caller: the placeholder alleles `<*>` and `<NON_REF>` that these write after the real allele are ignored. A file needs genotypes (`GT`) or allele depths (`AD`); with depths the run counts reads, with genotypes only each call counts as two reads. It may be bgzipped, plain text or BCF, and a VCF split by chromosome is given as several `--vcf` files, in which a sample of one name is one individual. Beside a VCF of the offspring, `--parents` also takes files: an assembly, reads, or the reference FASTA itself when the reference genome is that parent (`--parents ref.fa,P2.fa`). A barcoded single-cell BAM can also be given with `--gametes cells.bam` (repeatable) instead of a sample sheet.
 
-xocall works out the design (F2, backcross, RIL and so on) from the genotypes. When two designs fit the data equally well, or the reads are too few to recognize one (often so at about 1x per plant without both parents), it stops and asks for `--cross`. In a family sample sheet the roles are `parent1`, `parent2`, `offspring`, `gametes`, `relative1` and `relative2`. Several rows with one name are libraries of one individual.
+xocall works out the design (F2, backcross, RIL and so on) from the genotypes. When two designs fit the data equally well, it stops and asks for `--cross`. Give `--cross` whenever you know the cross: a backcross of few plants without both parents can be taken for an outcross. Reads of offspring without both parents rarely show the design, so there xocall asks for `--cross` before it maps anything. In a family sample sheet the roles are `parent1`, `parent2`, `offspring`, `gametes`, `relative1` and `relative2`. Several rows with one name are libraries of one individual.
 
 ## Long reads of pooled gametes: crossovers on single molecules
 
@@ -65,7 +65,7 @@ How well wrong markers are found depends on depth. A stretch of several wrong ma
 | What you have | What you get | Command |
 |---|---|---|
 | One finished run | its tables and figures again in seconds, with genes or repeats added | `xocall report OUT --features genes.gff3` |
-| A run whose chromosomes or samples have long names | the figures with the names you choose | `xocall report OUT --names names.tsv` |
+| A run whose chromosomes or samples have long names | the figures with the names you choose (accessions such as NC_003070.9 become Chr1 without it when the FASTA header says which chromosome it is) | `xocall report OUT --names names.tsv` |
 | Several finished runs of one species | each run redrawn, and their landscapes side by side | `xocall report OUT1 OUT2` |
 
-`names.tsv` has two tab-separated columns: a name as the run has it (a chromosome, sample, line or parent) and the name to show, for example `NC_003070.9` and `Chr1`. A parent that was not named is `parent 1` or `parent 2`. Only the figures change; the tables keep the names of your files. Several runs of one species are drawn side by side in `compare.pdf` in the first folder.
+`names.tsv` has two tab-separated columns: a name as the run has it (a chromosome, sample, line or parent) and the name to show, for example `scaffold_12` and `Chr12`. A parent that was not named is `parent 1` or `parent 2`. Only the figures change; the tables keep the names of your files. Several runs of one species are drawn side by side in `compare.pdf` in the first folder.

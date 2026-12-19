@@ -166,7 +166,7 @@ def test_genomes_sheet_with_paired_reads_bam_and_hifi(lines):
     out = str(d / "out_sheet")
     assert _run(["genomes", "-r", lines["ref_fa"], "-s", sheet, "-o", out, "-t", THREADS]) == 0
     xo = model.read_crossovers(out)
-    pt = _read_table(os.path.join(out, "pairs.tsv")).set_index("pair")
+    pt = _read_table(os.path.join(out, "details", "pairs.tsv")).set_index("pair")
     for line in ("L1", "L2", "L3"):
         assert pt.loc[f"{line}|ref", "called"]
         assert pt.loc[f"{line}|{line}", "type"] == "within sample"
@@ -214,7 +214,7 @@ def test_genomes_diploid_reads_within_sample(lines):
     out = str(d / "out_diploid")
     assert _run(["genomes", "-r", lines["ref_fa"], "--reads", f"D1={d / 'D1_R1.fq.gz'},{d / 'D1_R2.fq.gz'}",
                  "-o", out, "-t", THREADS]) == 0
-    pt = _read_table(os.path.join(out, "pairs.tsv")).set_index("pair")
+    pt = _read_table(os.path.join(out, "details", "pairs.tsv")).set_index("pair")
     assert pt.loc["D1|D1", "type"] == "within sample" and pt.loc["D1|D1", "called"]
     # switches of the L1-L2 pair: where the two haplotypes turn from the same founder to different ones
     sites = []
@@ -236,7 +236,7 @@ def test_genomes_reads_of_a_fully_inbred_line(lines):
     out = str(d / "out_one_copy")
     assert _run(["genomes", "-r", lines["ref_fa"], "--reads", f"L2={d / 'L2.one.fq.gz'}", "-o", out,
                  "-t", THREADS]) == 0
-    pt = _read_table(os.path.join(out, "pairs.tsv")).set_index("pair")
+    pt = _read_table(os.path.join(out, "details", "pairs.tsv")).set_index("pair")
     assert pt.loc["L2|ref", "called"] and not pt.loc["L2|L2", "called"]
     assert "as in an inbred line" in pt.loc["L2|L2", "reason"]
     assert _found(model.read_crossovers(out), _ref_switches(lines["truth"], "L2")) >= 0.8
@@ -287,7 +287,7 @@ def test_genomes_phased_diploid_vcf_column(lines):
     vcf = _diploid_vcf(str(d / "phased.vcf"), lines["ref"], cols, swap_at=("c1", 50_000))
     out = str(d / "out_phased")
     assert _run(["genomes", "-r", lines["ref_fa"], "--vcf", vcf, "-o", out, "-t", THREADS]) == 0
-    pt = _read_table(os.path.join(out, "pairs.tsv")).set_index("pair")
+    pt = _read_table(os.path.join(out, "details", "pairs.tsv")).set_index("pair")
     assert {"D1.1|ref", "D1.2|ref", "D1.1|D1.2", "L2|ref"} <= set(pt.index) and "D1|ref" not in pt.index
     assert pt.loc["D1.1|ref", "called"] and pt.loc["D1.2|ref", "called"]
     # its two haplotypes are compared too (on this reference in 300-kb pieces the caller cannot tell that pair)
@@ -387,7 +387,7 @@ def lines_vcf(lines):
 
 
 def _nocall(out):
-    return pd.read_csv(os.path.join(out, "nocall.bed"), sep="\t", header=None, names=["chrom", "start", "end", "why"])
+    return pd.read_csv(os.path.join(out, "details", "nocall.bed"), sep="\t", header=None, names=["chrom", "start", "end", "why"])
 
 
 def test_genomes_mask_on_the_command_line(lines, lines_vcf):

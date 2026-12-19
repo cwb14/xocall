@@ -48,10 +48,10 @@ def rename_samples(d, mapping):
     """Rename samples in every table, in run.json and in the string arrays of the work files of a run."""
     for p in glob.glob(os.path.join(d, "**", "*.tsv*"), recursive=True) + glob.glob(os.path.join(d, "*.bed")):
         _rename_fields(p, mapping)
-    with open(os.path.join(d, "run.json")) as fh:
+    with open(os.path.join(d, "details", "run.json")) as fh:
         meta = json.load(fh)
     meta["extra"] = _rename(meta.get("extra") or {}, mapping)
-    with open(os.path.join(d, "run.json"), "w") as fh:
+    with open(os.path.join(d, "details", "run.json"), "w") as fh:
         json.dump(meta, fh)
     for p in glob.glob(os.path.join(d, "work", "*.npz")):
         if os.path.basename(p) == "exposure.npz":

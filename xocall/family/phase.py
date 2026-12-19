@@ -714,17 +714,22 @@ def _reach(n, r):
     return -math.log1p(-2.0 / n) / (2.0 * r) if n > 2 else math.inf
 
 
+def _sparse(loci, expected):
+    """Whether a stretch with this many loci has too few to be a piece of sequence, where its chromosome's rate gives
+    `expected`: fewer than chance leaves (SPARSE_P, Poisson) and less than SPARSE_DENSITY of them."""
+    return loci < fc.SPARSE_DENSITY * expected and poisson.cdf(loci, expected) < fc.SPARSE_P
+
+
 def _contig_like(m, idx, track, reach):
     """Whether markers idx, linked to nothing else on the chromosome, are a piece of sequence of their own rather than
     scattered misplaced markers: they span at least `reach`, the reach of linkage (the family is expected to have a
-    crossover inside, so leaving them out would lose some), as densely as the track has loci (not fewer than its rate
-    gives with chance SPARSE_P, Poisson)."""
+    crossover inside, so leaving them out would lose some), about as densely as the track has loci (_sparse)."""
     if not idx.size or not track.size:
         return False
     at = _locus_pos(m)
     span = float(at[idx].max() - at[idx].min())
     rate = np.unique(m.locus[track]).size / max(float(at[track].max() - at[track].min()), 1.0)
-    return span >= reach and poisson.cdf(np.unique(m.locus[idx]).size, rate * span) >= fc.SPARSE_P
+    return span >= reach and not _sparse(np.unique(m.locus[idx]).size, rate * span)
 
 
 @dataclass
@@ -1449,7 +1454,7 @@ def _gone(m, tracks, use):
     haplotypes around them (kind 'unlinked') or because the offspring do not tell their phase or parent (kind
     'phase_ambiguous'): dicts start, end, markers, kind. Single bad markers are no stretch: between two loci of the
     tracks lie more such loci in a row than their share of all loci gives anywhere on the chromosome with chance
-    SPARSE_P, over more than SHORT_TRACT_BP, as densely as the tracks have loci (as in _contig_like)."""
+    SPARSE_P, over more than SHORT_TRACT_BP, about as densely as the tracks have loci (_sparse)."""
     at = _locus_pos(m)
     held = np.zeros(at.size, dtype=bool)
     for t in tracks:
@@ -1467,7 +1472,7 @@ def _gone(m, tracks, use):
         own = loci[run == k]
         span = float(own[-1] - own[0])
         if span <= fc.SHORT_TRACT_BP or (loci.size + inside.size) * share ** own.size >= fc.SPARSE_P \
-                or poisson.cdf(own.size, rate * span) < fc.SPARSE_P:
+                or _sparse(own.size, rate * span):
             continue
         mine = np.nonzero(out_ & (at >= own[0]) & (at <= own[-1]))[0]
         unlike = np.any(m.reason[mine] != "phase_ambiguous")

@@ -85,8 +85,8 @@ def test_report_two_runs_kept_separate(tmp_path):
     g = _make_run(tmp_path / "lines", "genomes", n=150, seed=1)
     f = _make_run(tmp_path / "cross", "family", cross="bc", n=200, seed=2)
     pipeline.build([g, f])
-    assert os.path.exists(os.path.join(g, "historical_map.tsv")) and not os.path.exists(os.path.join(g, "map.tsv"))
-    assert os.path.exists(os.path.join(f, "map.tsv")) and not os.path.exists(os.path.join(f, "historical_map.tsv"))
+    assert os.path.exists(os.path.join(g, "details", "historical_map.tsv")) and not os.path.exists(os.path.join(g, "map.tsv"))
+    assert os.path.exists(os.path.join(f, "map.tsv")) and not os.path.exists(os.path.join(f, "details", "historical_map.tsv"))
     rg, rf = pipeline.load_run(g), pipeline.load_run(f)
     assert (rg["label"], rf["label"]) == ("lines", "cross")
     assert rg["map"] is None and rg["historical_map"] is not None and rf["map"] is not None

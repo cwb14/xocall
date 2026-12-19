@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from xocall import cli, model
+from xocall import cli, layout, model
 from xocall.genomes import _constants as K
 from xocall.genomes import caller, events, pairs, pipeline
 from xocall.report import tables
@@ -130,8 +130,8 @@ def two_lines(tmp_path_factory):
 def test_two_assemblies(two_lines):
     out = two_lines["out"]
     assert two_lines["code"] == 0
-    for f in ("crossovers.tsv", "crossovers.bed", "pairs.tsv", "blocks.tsv.gz", "switches.tsv.gz", "tracts.tsv",
-              "clock.tsv", "power.tsv", "nocall.bed", "run.json", "work/exposure.npz", "work/pair.L1__ref.npz",
+    for f in ("crossovers.tsv", "crossovers.bed", "details/pairs.tsv", "details/blocks.tsv.gz", "details/switches.tsv.gz", "details/tracts.tsv",
+              "details/clock.tsv", "details/power.tsv", "details/nocall.bed", "details/run.json", "work/exposure.npz", "work/pair.L1__ref.npz",
               "work/pair.L2__ref.npz", "work/pair.L1__L2.npz"):
         assert os.path.exists(out / f), f
     xo = model.read_crossovers(str(out))
@@ -143,7 +143,7 @@ def test_two_assemblies(two_lines):
     assert false_events(xo, sites) <= 0.1 * len(xo)
     # planted crossovers lie at least one minimum block apart: each found one is one event, never split
     assert all(n == 1 for n in events_at(xo, sites) if n)
-    psw = tables.read_table(str(out / "switches.tsv.gz"))
+    psw = tables.read_table(str(out / "details" / "switches.tsv.gz"))
     assert set(psw["event_id"]) == set(xo["event_id"]) and set(psw["pair"]) <= {"L1|ref", "L2|ref", "L1|L2"}
     # lineages: a crossover on one line's branch is shown by that line's two pairs and carries its name; one
     # shown by a single pair (the third founder hides it from the other) is not forced into a lineage
@@ -173,7 +173,7 @@ def test_two_assemblies(two_lines):
         assert p["fold_at_least"] in (True, False) and p["note"] == ""          # no note: empty in both tables
         assert meta.extra["calibration"][name]["calibration"] == "not calibrated"
     assert meta.extra["calibration_run"]["calibration"] == "not calibrated"
-    with open(out / "pairs.tsv") as fh:
+    with open(out / "details" / "pairs.tsv") as fh:
         rows = [x.rstrip("\n").split("\t") for x in fh if not x.startswith("#")]
     assert {r[rows[0].index("note")] for r in rows[1:]} == {""}
     # the interval (calibrated LOD drop) holds the core (1.5-LOD), and the header says what each is
@@ -199,7 +199,7 @@ def test_two_assemblies(two_lines):
     ok = xo[xo["filter"] == "PASS"]                     # the BED holds the calls that passed every filter
     assert bed["start"].tolist() == ok["start"].tolist() and bed["end"].tolist() == ok["end"].tolist()
     assert (bed["end"] > bed["start"]).all() and bed["name"].tolist() == ok["event_id"].tolist()
-    pt = read_table(out / "pairs.tsv")
+    pt = read_table(out / "details" / "pairs.tsv")
     assert pt["pair"].tolist() == ["L1|ref", "L2|ref", "L1|L2"] and pt["called"].all()
     assert (pt["switches"] > 0).all()
     assert list(pt.columns) == pipeline.PAIR_COLUMNS
@@ -216,7 +216,7 @@ def test_two_assemblies(two_lines):
     assert (pt["drop_identical"] == K.SUPPORT_LOD_FALLBACK).all() and (pt["calibration"] == "not calibrated").all()
     assert (pt["drop_divergent"] == K.SUPPORT_LOD_FALLBACK).all()
     assert ((pt["coverage_core"] <= pt["coverage"]) & (pt["coverage"] <= 1)).all()
-    blocks = tables.read_table(str(out / "blocks.tsv.gz"))
+    blocks = tables.read_table(str(out / "details" / "blocks.tsv.gz"))
     assert list(blocks.columns) == ["chrom", "pair", "unit", "start", "end", "state", "n_snv", "callable", "rate",
                                     "lod", "extent", "prob",
                                     "filter"]
@@ -230,10 +230,10 @@ def test_two_assemblies(two_lines):
     ex = model.Exposure.load(str(out / "work" / "exposure.npz"))
     s, e, w = ex.segments("c1")
     assert set(np.unique(w)) <= {0.0, 1.0} and ((e - s)[w > 0]).sum() > 250_000     # union, weight 1
-    with open(out / "power.tsv") as fh:
+    with open(out / "details" / "power.tsv") as fh:
         head = fh.readline()
     assert head.startswith("# found: a new switch") and "own call" in head
-    pw = tables.read_table(str(out / "power.tsv"))
+    pw = tables.read_table(str(out / "details" / "power.tsv"))
     assert list(pw.columns) == ["pair", "chrom", "n_planted", "n_detectable", "recall", "recall_lo", "recall_hi",
                                 "interval_coverage", "interval_coverage_lo", "interval_coverage_hi", "median_width",
                                 "false_hit", "n_detectable_any", "recall_any", "recall_any_lo", "recall_any_hi",
@@ -253,11 +253,11 @@ def test_two_assemblies(two_lines):
         assert len(list((out / "work" / "pairs").glob(f"{p.replace('|', '__')}.*.power.tsv"))) == x["rounds"]
     assert not any("ceiling" in n for n in meta.notes)
     assert last["recall_lo"] <= last["recall"] <= last["recall_hi"]
-    tr = tables.read_table(str(out / "tracts.tsv"))
+    tr = tables.read_table(str(out / "details" / "tracts.tsv"))
     assert set(tr["pair"]) <= {"L1|ref", "L2|ref", "L1|L2"} and len(tr) > 0
     inner = tr[tr["interior"]]
     assert inner["left_event"].isin(xo["event_id"]).all() and inner["right_event"].isin(xo["event_id"]).all()
-    ck = tables.read_table(str(out / "clock.tsv"))
+    ck = tables.read_table(str(out / "details" / "clock.tsv"))
     assert ck["pair"].tolist()[-1] == "all"
     assert ck.set_index("pair").loc["all", "breakpoints"] == (xo["filter"] == "PASS").sum()
     assert "pairs called: 3 of 3" in text
@@ -410,9 +410,9 @@ def test_planting_stops_at_the_ceiling_and_says_so(two_lines, tmp_path, monkeypa
     said = [n for n in meta.notes if n.startswith("Planted crossovers stopped at the ceiling of 50 per pair")]
     assert len(said) == 1 and "recall to +-" in said[0] and "pair L1|ref" in said[0]
     assert said[0] in (out / "summary.md").read_text() and said[0] in (out / "xocall.log").read_text()
-    before = (out / "power.tsv").read_text()
+    before = (out / "details" / "power.tsv").read_text()
     assert run_cli(*args) == 0
-    assert (out / "power.tsv").read_text() == before
+    assert (out / "details" / "power.tsv").read_text() == before
     assert "reusing finished step 'power.L1__ref.1'" in (out / "xocall.log").read_text()
 
 
@@ -425,7 +425,7 @@ def test_intervals_calibrated_on_planted_crossovers(two_lines, tmp_path, monkeyp
     out = tmp_path / "out"
     assert run_cli("-r", d / "ref.fa", "--paf", f"L1={aln / 'L1.paf'}", "--paf", f"L2={aln / 'L2.paf'}", "-o", out,
                    "-t", 2) == 0
-    pt = read_table(out / "pairs.tsv").set_index("pair")
+    pt = read_table(out / "details" / "pairs.tsv").set_index("pair")
     meta = model.read_meta(str(out))
     run = meta.extra["calibration_run"]
     alike = run["pairs_differ_p"] >= K.CALIBRATION_DIFFER_P
@@ -440,7 +440,7 @@ def test_intervals_calibrated_on_planted_crossovers(two_lines, tmp_path, monkeyp
         assert c["drop_identical"] == pt.loc[name, "drop_identical"] and c["n_measure"] >= 5
         assert c["drop_divergent"] == pt.loc[name, "drop_divergent"]
         assert abs(c["coverage"] - pt.loc[name, "coverage"]) < 1e-6
-    psw = tables.read_table(str(out / "switches.tsv.gz"))
+    psw = tables.read_table(str(out / "details" / "switches.tsv.gz"))
     assert ((psw["start"] <= psw["core_start"]) & (psw["core_end"] <= psw["end"])).all()
     for name, g in psw.groupby("pair"):
         r = pipeline._load(str(out / "work" / "pairs" / f"{name.replace('|', '__')}.pkl"))
@@ -453,7 +453,7 @@ def test_intervals_calibrated_on_planted_crossovers(two_lines, tmp_path, monkeyp
     assert "switch intervals: LOD drop" in text and "on the identical side" in text and "not calibrated" not in text
     # every planted junction, for the figure: found ones with their switch at the pair's drop and its core
     pl = tables.read_table(str(out / "work" / "planted.tsv"))
-    pw = read_table(out / "power.tsv")
+    pw = read_table(out / "details" / "power.tsv")
     pw = pw[pw["scope"] != "run"]
     # the detectable ones only (the others are counted in power.tsv)
     assert list(pl.columns) == pipeline.PLANTED_COLUMNS and len(pl) == pw["n_detectable"].sum()
@@ -483,7 +483,7 @@ def test_events_take_the_calibrated_intervals(two_lines, tmp_path, monkeypatch):
     out = tmp_path / "out"
     assert run_cli("-r", d / "ref.fa", "--paf", f"L1={aln / 'L1.paf'}", "--paf", f"L2={aln / 'L2.paf'}", "-o", out,
                    "-t", 2) == 0
-    psw = tables.read_table(str(out / "switches.tsv.gz"))
+    psw = tables.read_table(str(out / "details" / "switches.tsv.gz"))
     for name, g in psw.groupby("pair"):
         r = pipeline._load(str(out / "work" / "pairs" / f"{name.replace('|', '__')}.pkl"))
         want = pipeline.power.switch_intervals(r.units, r.blocks, r.switches, 20_000, 3.0, 5.0)
@@ -544,7 +544,7 @@ def test_pairs_the_caller_cannot_tell(two_lines, tmp_path, monkeypatch):
     d, aln = two_lines["dir"], two_lines["out"] / "work" / "aln"
     args = ["-r", d / "ref.fa", "--paf", f"L1={aln / 'L1.paf'}", "--paf", f"L2={aln / 'L2.paf'}", "-t", 1]
     assert run_cli(*args, "-o", tmp_path / "no") == 0
-    pt = read_table(tmp_path / "no" / "pairs.tsv")
+    pt = read_table(tmp_path / "no" / "details" / "pairs.tsv")
     assert (pt["status"] == "cannot tell").all() and not pt["called"].any()
     assert pt["reason"].str.startswith("cannot tell").all()
     with open(tmp_path / "no" / "summary.md") as fh:
@@ -552,7 +552,7 @@ def test_pairs_the_caller_cannot_tell(two_lines, tmp_path, monkeypatch):
     assert all(f"Pair {p} was not called: cannot tell" in text for p in pt["pair"])
     out = tmp_path / "yes"
     assert run_cli(*args, "-o", out, "--call-uncertain") == 0
-    pt = read_table(out / "pairs.tsv")
+    pt = read_table(out / "details" / "pairs.tsv")
     assert (pt["status"] == "uncertain").all() and pt["called"].all() and pt["reason"].str.startswith("cannot").all()
     xo = model.read_crossovers(str(out))
     assert len(xo) > 5 and xo["uncertain"].all()
@@ -562,9 +562,9 @@ def test_pairs_the_caller_cannot_tell(two_lines, tmp_path, monkeypatch):
     assert "short pieces" in said[0] and "differ too little" in said[0]          # both cases the caller cannot tell
     assert all(meta.extra["pairs"][p]["status"] == "uncertain" for p in pt["pair"])
     with open(out / "xocall.log") as fh:
-        assert said[0] in fh.read()
+        assert layout.point(said[0]) in fh.read()
     with open(out / "summary.md") as fh:
-        assert said[0] in fh.read()
+        assert layout.point(said[0]) in fh.read()
 
 
 def test_call_uncertain_help_names_both_cases():
@@ -638,7 +638,7 @@ def test_single_line_reads(tmp_path):
     with open(out / "xocall.log") as fh:
         text = fh.read()
     assert "0 assigned to one lineage" in text and f"{len(xo):,} unresolved ({len(xo):,} equal split)" in text
-    pt = read_table(out / "pairs.tsv").set_index("pair")
+    pt = read_table(out / "details" / "pairs.tsv").set_index("pair")
     assert list(pt.index) == ["L1|ref", "L1|L1"]
     assert pt.loc["L1|ref", "called"] and pt.loc["L1|L1", "type"] == "within sample"
     assert not pt.loc["L1|L1", "called"] and len(str(pt.loc["L1|L1", "reason"])) > 10   # an inbred line
@@ -679,11 +679,11 @@ def test_names_that_look_like_numbers_or_na(tmp_path):
     assert names <= {"001|ref", "2.10|ref", "001|2.10"}
     assert xo["track"].isin(["001", "2.10", "ref", events.UNRESOLVED]).all()
     assert {"001", "2.10"} & set(xo["track"])
-    pw = tables.read_table(str(out / "power.tsv"))
+    pw = tables.read_table(str(out / "details" / "power.tsv"))
     assert "NA" in set(pw["chrom"]) and {"001|ref", "2.10|ref"} <= set(pw["pair"])
     jt = pipeline.power.read_junctions(str(out / "work" / "pairs" / "001__ref.1.junctions.tsv.gz"))
     assert "NA" in set(jt["chrom"])
-    pt = tables.read_table(str(out / "pairs.tsv"))
+    pt = tables.read_table(str(out / "details" / "pairs.tsv"))
     assert set(pt["pair"]) == {"001|ref", "2.10|ref", "001|2.10"}
 
 
@@ -699,14 +699,14 @@ def test_reference_gaps_are_masked(tmp_path):
     vcf = write_vcf(str(tmp_path / "L1.vcf"), ref, seqs)
     out = tmp_path / "out"
     assert run_cli("-r", tmp_path / "ref.fa", "--vcf", vcf, "-o", out, "-t", 2) == 0
-    bl = tables.read_table(str(out / "blocks.tsv.gz"))
+    bl = tables.read_table(str(out / "details" / "blocks.tsv.gz"))
     c1 = bl[bl["chrom"] == "c1"]
     assert not ((c1["state"] == "I") & (c1["start"] < 250_000) & (c1["end"] > 200_000)).any()
     xo = model.read_crossovers(str(out))
     near = (xo["chrom"] == "c1") & (xo["start"] < 255_000) & (xo["end"] > 195_000)
     assert not near.any()
     assert all(found(xo, [("c1", 400_000), ("c2", 300_000), ("c3", 250_000)]))
-    nc = pd.read_csv(out / "nocall.bed", sep="\t", header=None, names=["chrom", "start", "end", "reason"])
+    nc = pd.read_csv(out / "details" / "nocall.bed", sep="\t", header=None, names=["chrom", "start", "end", "reason"])
     assert ((nc["chrom"] == "c1") & (nc["start"] <= 200_000) & (nc["end"] >= 250_000)).any()
     touching = (nc["chrom"].shift() == nc["chrom"]) & (nc["start"] == nc["end"].shift())
     assert not touching.any()                                  # touching stretches are merged
@@ -726,7 +726,7 @@ def test_empty_inputs(tmp_path):
     with open(out / "crossovers.tsv") as fh:
         head = fh.read().splitlines()
     assert head[0].startswith("#") and head[1].split("\t")[:3] == ["chrom", "start", "end"] and len(head) == 2
-    pt = read_table(out / "pairs.tsv")
+    pt = read_table(out / "details" / "pairs.tsv")
     assert len(pt) == 3 and not pt["called"].any()
     assert not (pt["mosaic_lod"] >= 3).any()                    # below LOD 3, or NA where never computed
     reasons = pt["reason"].tolist()
@@ -737,9 +737,9 @@ def test_empty_inputs(tmp_path):
     for pair, r in zip(pt["pair"], reasons):
         assert r in text
         assert any(pair in n and r in n for n in meta.notes)
-    for f in ("pairs.tsv", "blocks.tsv.gz", "tracts.tsv", "clock.tsv", "power.tsv", "nocall.bed", "work/exposure.npz"):
+    for f in ("details/pairs.tsv", "details/blocks.tsv.gz", "details/tracts.tsv", "details/clock.tsv", "details/power.tsv", "details/nocall.bed", "work/exposure.npz"):
         assert os.path.exists(out / f), f
-    assert tables.read_table(str(out / "blocks.tsv.gz")).empty
+    assert tables.read_table(str(out / "details" / "blocks.tsv.gz")).empty
 
 
 def test_min_block_from_genes(tmp_path):

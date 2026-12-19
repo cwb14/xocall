@@ -124,7 +124,7 @@ def test_nocall_is_complement(tmp_path):
     assert list(nc.columns) == ["chrom", "start", "end"]
     assert nc.values.tolist() == [["c1", 0, 10], ["c1", 30, 40], ["c3", 0, 30]]
     model.write_nocall(ex, str(tmp_path), "no informative markers")
-    lines = (tmp_path / "nocall.bed").read_text().splitlines()
+    lines = (tmp_path / "details" / "nocall.bed").read_text().splitlines()
     assert lines[0] == "c1\t0\t10\tno_informative_markers"
     assert len(lines) == 3
 
@@ -178,7 +178,7 @@ def test_writers_create_outdir(tmp_path):
     out = str(tmp_path / "new" / "dir")
     model.write_nocall(ex, out, "none")
     model.write_meta(model.RunMeta("pool", None, 0, 1.0, "cM/Mb", {"c": 10}), out + "2")
-    assert os.path.exists(os.path.join(out, "nocall.bed")) and os.path.exists(os.path.join(out + "2", "run.json"))
+    assert os.path.exists(os.path.join(out, "details", "nocall.bed")) and os.path.exists(os.path.join(out + "2", "details", "run.json"))
 
 
 def test_exposure_clips_to_chromosome():

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from . import __version__
+from . import __version__, layout
 
 CROSSOVER_COLUMNS = ["chrom", "start", "end", "mid", "width", "design", "unit", "track", "left_state",
                      "right_state", "support_left", "support_right", "lod", "filter", "event_id"]
@@ -258,7 +258,7 @@ def write_nocall(exposure: Exposure, outdir: str, reason: str) -> None:
     nc = exposure.nocall()
     nc["reason"] = "_".join(str(reason).split())
     os.makedirs(outdir, exist_ok=True)
-    path = os.path.join(outdir, "nocall.bed")
+    path = layout.place(outdir, "nocall.bed")
     nc.to_csv(path + ".tmp", sep="\t", index=False, header=False, lineterminator="\n")
     os.replace(path + ".tmp", path)
 
@@ -288,7 +288,7 @@ def _plain(o):
 
 def write_meta(meta: RunMeta, outdir: str) -> None:
     os.makedirs(outdir, exist_ok=True)
-    path = os.path.join(outdir, "run.json")
+    path = layout.place(outdir, "run.json")
     with open(path + ".tmp", "w") as fh:
         json.dump(dataclasses.asdict(meta), fh, indent=1, default=_plain)
         fh.write("\n")
@@ -296,7 +296,7 @@ def write_meta(meta: RunMeta, outdir: str) -> None:
 
 
 def read_meta(outdir: str) -> RunMeta:
-    with open(os.path.join(outdir, "run.json")) as fh:
+    with open(layout.find(outdir, "run.json")) as fh:
         d = json.load(fh)
     names = {f.name for f in dataclasses.fields(RunMeta)}
     extra = d.pop("extra", {}) or {}

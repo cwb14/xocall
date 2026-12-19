@@ -546,6 +546,33 @@ def test_a_few_turned_markers_in_a_desert_part_nothing(monkeypatch):
     assert "unlinked" in m.reason[100:104] and m.fit["set_apart"] == []
 
 
+def test_a_long_stretch_a_little_less_dense_is_sequence_not_scattered_markers(monkeypatch):
+    # 1,800 loci where the rest of the chromosome would have 2,000: the density of sound sequence varies by more than
+    # that. The stretch stays, as a segment of its own, and the crossovers inside it are called
+    s, pos = _family(n=40, loci=6000, seed=3)
+    keep = np.r_[np.arange(2000), np.setdiff1d(np.arange(2000, 4000), np.arange(2005, 4000, 10)), np.arange(4000, 6000)]
+    calls = []
+
+    def once(*a):
+        calls.append(1)
+        return [dict(first=2000, last=3799, kind="turned", lod=5.5, place=None, home=None, agree=None,
+                     data=None)] if len(calls) == 1 else []
+    monkeypatch.setattr(relocate, "misplaced", once)
+    m = _clean(s[keep], pos[keep])
+    (t,) = phase.phase_chrom(m, "bc")
+    assert np.isin(np.arange(2000, 3800), t.idx).mean() > 0.99 and not (m.reason == "unlinked").any()
+    assert [f["kind"] for f in m.fit["set_apart"]] == ["turned"]
+
+
+def test_a_long_stretch_that_left_is_listed_though_a_little_less_dense():
+    pos = np.arange(6000) * 10_000
+    keep = np.setdiff1d(np.arange(6000), np.arange(5, 2000, 10))            # the first 2,000 loci, 1 in 10 missing
+    m = _clean(np.zeros((keep.size, 4), dtype=int), pos[keep])
+    m.reason[:1800] = "unlinked"
+    (f,) = phase._gone(m, [["h", np.nonzero(m.reason == "")[0]]], np.ones(keep.size, dtype=bool))
+    assert f["markers"] == 1800 and f["kind"] == "unlinked"
+
+
 def test_a_stretch_found_again_ends_the_search(monkeypatch):
     # a stretch that was set apart and comes back as odd must not be set apart for ever
     s, pos = _family(n=40, loci=300, seed=3)
@@ -684,7 +711,7 @@ def _run(tmp_path, rows, head, sizes, *more):
     with pytest.MonkeyPatch.context() as mp:
         mp.setitem(sys.modules, "xocall.report.pipeline", None)
         assert cli.main(["family", "-r", ref, "--vcf", vcf + ".gz", "-o", out, *more]) == 0
-    with open(os.path.join(out, "run.json")) as fh:
+    with open(os.path.join(out, "details", "run.json")) as fh:
         return out, json.load(fh)
 
 
@@ -694,7 +721,7 @@ def test_a_stretch_of_unclear_phase_is_in_nocall_but_counts_as_observed(tmp_path
     away = [dict(chrom="c1", start=100, end=200, reason="phase_ambiguous"),
             dict(chrom="c1", start=550, end=700, reason="phase_ambiguous")]
     pipeline._nocall(ex, {}, {}, away, str(tmp_path))
-    lines = (tmp_path / "nocall.bed").read_text().splitlines()
+    lines = (tmp_path / "details" / "nocall.bed").read_text().splitlines()
     head = " ".join(x[2:] for x in lines if x.startswith("#"))
     assert "except phase_ambiguous ones" in head and "The stretch counts as observed" in head
     assert [x.split("\t") for x in lines if not x.startswith("#")] == [
@@ -724,7 +751,7 @@ def test_a_foreign_stretch_is_in_nocall_and_in_the_notes(tmp_path):
     assert f["chrom"] == "c1" and 1_198_000 < f["start"] < 1_210_000 and 1_250_000 < f["end"] < 1_262_000
     said = f"The stretch c1:{f['start'] + 1:,}-{f['end']:,} "
     assert any(x.startswith(said) and "not inherited like the chromosome around it" in x for x in meta["notes"])
-    nocall = pd.read_csv(os.path.join(out, "nocall.bed"), sep="\t", header=None, comment="#",
+    nocall = pd.read_csv(os.path.join(out, "details", "nocall.bed"), sep="\t", header=None, comment="#",
                          names=["chrom", "start", "end", "reason"])
     assert nocall.loc[nocall["reason"] == "unlinked", ["chrom", "start", "end"]].values.tolist() == [
         ["c1", f["start"], f["end"]]]
@@ -788,13 +815,13 @@ def test_a_misplaced_fragment_is_reported_and_left_out_of_the_map(tmp_path):
     with pytest.MonkeyPatch.context() as mp:
         mp.setitem(sys.modules, "xocall.report.pipeline", None)
         assert cli.main(["family", "-r", ref, "--vcf", moved + ".gz", "-o", out, "--cross", "f1"]) == 0
-    with open(os.path.join(out, "run.json")) as fh:
+    with open(os.path.join(out, "details", "run.json")) as fh:
         meta = json.load(fh)
     (f,) = meta["extra"]["misplaced"]
     assert f["chrom"] == "c1" and 1_190_000 < f["start"] < f["end"] < 1_240_000
     said = f"The stretch c1:{f['start'] + 1:,}-{f['end']:,} "
     assert any(x.startswith(said) and "is inherited like 1." in x for x in meta["notes"])
-    nocall = pd.read_csv(os.path.join(out, "nocall.bed"), sep="\t", header=None, comment="#",
+    nocall = pd.read_csv(os.path.join(out, "details", "nocall.bed"), sep="\t", header=None, comment="#",
                          names=["chrom", "start", "end", "reason"])
     assert set(nocall["reason"]) == {"misplaced", "no_observed_offspring"}              # every stretch has its reason
     hit = nocall[nocall["reason"] == "misplaced"]
@@ -802,7 +829,7 @@ def test_a_misplaced_fragment_is_reported_and_left_out_of_the_map(tmp_path):
     xo = model.read_crossovers(out)
     ok = xo[xo["filter"] == "PASS"]
     assert len(ok) > 20 and not ((ok["start"] > 1_190_000) & (ok["end"] < 1_240_000)).any()
-    status = pd.read_csv(os.path.join(out, "markers.tsv.gz"), sep="\t")["status"]
+    status = pd.read_csv(os.path.join(out, "details", "markers.tsv.gz"), sep="\t")["status"]
     assert (status == "misplaced").sum() > 5
 
 

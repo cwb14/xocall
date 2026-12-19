@@ -153,7 +153,7 @@ def make_family_run(path, sizes, n_units, *, cross="f1", tracks=("A", "B"), seed
 
 
 def _name_parents(d, names):
-    p = os.path.join(d, "run.json")
+    p = os.path.join(d, "details", "run.json")
     with open(p) as fh:
         meta = json.load(fh)
     meta["extra"]["parent_names"] = names

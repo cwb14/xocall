@@ -59,13 +59,13 @@ def _claims(example):
     """Phrases of the tutorial with the numbers this run gives."""
     out = {}
 
-    pairs = _table(example / "lines" / "pairs.tsv")
+    pairs = _table(example / "lines" / "details" / "pairs.tsv")
     xo = _table(example / "lines" / "crossovers.tsv")
     ok = xo[xo["filter"] == "PASS"]
     out["lines pairs"] = f"{len(pairs)} pairs, of which {int(pairs['called'].sum())} could be called"
     out["lines crossovers"] = f"the {len(ok)} distinct crossovers"
     out["lines width"] = f"placed within {_width(np.median(ok['width']))}"
-    with open(example / "lines" / "run.json") as fh:
+    with open(example / "lines" / "details" / "run.json") as fh:
         extra = json.load(fh)["extra"]
     assert extra["min_block_source"].endswith("(--features)")
     out["lines min block"] = f"gene length, {extra['min_block'] / 1_000:.1f} kb here, instead of the default " \

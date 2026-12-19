@@ -52,15 +52,15 @@ def test_vcf_with_parents_cli(f1_parents):
     st = pd.read_csv(os.path.join(out, "samples.tsv"), sep="\t")
     assert len(st) == 30 and {"sample", "crossovers", "flags"} <= set(st.columns)
     assert (st["crossovers"].sum() == (xo["filter"] == "PASS").sum())
-    pw = pd.read_csv(os.path.join(out, "power.tsv"), sep="\t")
+    pw = pd.read_csv(os.path.join(out, "details", "power.tsv"), sep="\t")
     assert list(pw.columns) == ["chrom", "n_planted", "n_detectable", "recall", "recall_lo", "recall_hi",
                                 "median_width", "real_median_width", "false_hit"]
     assert (pw["recall"] >= 0.85).all() and (pw["recall_lo"] <= pw["recall"]).all()
     assert (pw["recall_hi"] >= pw["recall"]).all() and (pw["real_median_width"] > 0).all()
     assert {"duplicate_of", "mixed_p", "informative_reads"} <= set(st.columns)
-    sh = pd.read_csv(os.path.join(out, "short_tracts.tsv"), sep="\t", comment="#")
+    sh = pd.read_csv(os.path.join(out, "details", "short_tracts.tsv"), sep="\t", comment="#")
     assert {"outer_start", "outer_end", "kind", "n_at_site"} <= set(sh.columns)
-    with open(os.path.join(out, "short_tracts.tsv")) as fh:
+    with open(os.path.join(out, "details", "short_tracts.tsv")) as fh:
         assert any(x.startswith("# undecided = ") for x in fh.readlines()[:6])
     # every planted crossover behind power.tsv is a row of work/planted.tsv, and their sums agree
     with open(os.path.join(out, "work", "planted.tsv")) as fh:
@@ -77,10 +77,10 @@ def test_vcf_with_parents_cli(f1_parents):
     f = pl[pl["found"]]
     assert ((f["start"] <= f["pos"]) & (f["pos"] <= f["end"])).all() and pl.loc[~pl["found"], "start"].isna().all()
     assert set(pl["unit_left"]) <= set(st["sample"]) and (pl["unit_left"] != pl["unit_right"]).all()
-    sites = pd.read_csv(os.path.join(out, "shared_sites.tsv"), sep="\t")
+    sites = pd.read_csv(os.path.join(out, "details", "shared_sites.tsv"), sep="\t")
     assert list(sites.columns) == ["chrom", "start", "end", "track", "k", "n", "share", "expected_max", "p", "flagged",
                                    "joint_support"]
-    mk = pd.read_csv(os.path.join(out, "markers.tsv.gz"), sep="\t")
+    mk = pd.read_csv(os.path.join(out, "details", "markers.tsv.gz"), sep="\t")
     assert {"chrom", "pos", "class", "track", "phase", "status"} <= set(mk.columns)
     assert (mk["status"] == "kept").sum() > 0.8 * 3500
     # per-track exposure: one meiosis per offspring
@@ -93,7 +93,7 @@ def test_vcf_with_parents_cli(f1_parents):
 
 def test_evidence_files(f1_parents):
     out = f1_parents["out"]
-    bl = pd.read_csv(os.path.join(out, "blocks.tsv.gz"), sep="\t", comment="#")
+    bl = pd.read_csv(os.path.join(out, "details", "blocks.tsv.gz"), sep="\t", comment="#")
     assert list(bl.columns) == ["chrom", "unit", "track", "start", "end", "state", "n_loci", "lod"]
     assert set(bl["state"]) == {"a", "b"} and (bl["start"] < bl["end"]).all()
     with np.load(os.path.join(out, "work", "phased.c1.npz"), allow_pickle=False) as z:
@@ -114,7 +114,7 @@ def test_evidence_files(f1_parents):
 
 
 def test_segregation_table(f1_parents):
-    seg = pd.read_csv(os.path.join(f1_parents["out"], "segregation.tsv"), sep="\t", comment="#")
+    seg = pd.read_csv(os.path.join(f1_parents["out"], "details", "segregation.tsv"), sep="\t", comment="#")
     assert list(seg.columns[:8]) == ["chrom", "start", "end", "track", "n_a", "n_b", "share_a", "p"]
     assert len(seg) > 4 and (seg["start"] < seg["end"]).all()
     assert ((seg["n_a"] + seg["n_b"]) <= 30).all() and ((seg["n_a"] + seg["n_b"]) >= 20).all()
@@ -165,7 +165,7 @@ def test_combined_track_map_and_misjoin(tmp_path, cross):
                 report=True) == 0
     meta = model.read_meta(out)
     assert meta.extra["tracks"] == ["both"]
-    sh = pd.read_csv(os.path.join(out, "short_tracts.tsv"), sep="\t", comment="#")
+    sh = pd.read_csv(os.path.join(out, "details", "short_tracts.tsv"), sep="\t", comment="#")
     sh = sh[sh["kind"] == "undecided"]                             # the bound on what the undecided ones could add
     switch = (sh["state"] - sh["flank_state"]).abs().sum() if cross == "f2" else len(sh)
     counted = meta.n_units - len(meta.extra["left_out"])
@@ -187,7 +187,7 @@ def test_combined_track_map_and_misjoin(tmp_path, cross):
     at = xo[(xo["chrom"] == brk["chrom"]) & (xo["start"] <= brk["pos"]) & (xo["end"] >= brk["pos"])]
     assert len(at) >= 0.5 * brk["n_units"] and (at["filter"] == "shared_breakpoint").mean() >= 0.9
     assert ((xo["filter"] == "shared_breakpoint") & (xo["chrom"] != brk["chrom"])).sum() == 0
-    sites = pd.read_csv(os.path.join(out, "shared_sites.tsv"), sep="\t")
+    sites = pd.read_csv(os.path.join(out, "details", "shared_sites.tsv"), sep="\t")
     hit = sites[sites["flagged"]]
     assert len(hit) >= 1 and ((hit["start"] <= brk["pos"] + fc.SHORT_TRACT_BP)
                               & (hit["end"] >= brk["pos"] - fc.SHORT_TRACT_BP)).any()

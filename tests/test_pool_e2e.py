@@ -21,8 +21,8 @@ from xocall.simulate.genome import random_genome
 from xocall.simulate.pool import simulate_pool
 from scipy import stats
 
-OUTPUTS = ["crossovers.tsv", "crossovers.bed", "complex_reads.tsv", "samples.tsv", "markers.bed.gz",
-           "markers_dropped.bed.gz", "power.tsv", "nocall.bed", "reads_evidence.tsv.gz", "run.json",
+OUTPUTS = ["crossovers.tsv", "crossovers.bed", "details/complex_reads.tsv", "samples.tsv", "details/markers.bed.gz",
+           "details/markers_dropped.bed.gz", "details/power.tsv", "details/nocall.bed", "details/reads_evidence.tsv.gz", "details/run.json",
            "work/exposure.npz", "work/planted.tsv", "xocall.log"]
 
 
@@ -59,7 +59,7 @@ def _windows(out, sample="pollen", bam=None):
     """Read name -> list of (chrom, window start, window end): the switch positions open to a crossover, per
     phase set of the markers the read covers (first marker + MIN_SIDE_BP to last marker + 1 - MIN_SIDE_BP),
     from the read's alignment and markers.bed.gz (the markers used, with their phase sets)."""
-    m = pd.read_csv(os.path.join(out, "markers.bed.gz"), sep="\t", skiprows=1, header=None)
+    m = pd.read_csv(os.path.join(out, "details", "markers.bed.gz"), sep="\t", skiprows=1, header=None)
     sites = {c: (g[1].to_numpy(), g[5].to_numpy()) for c, g in m.groupby(0)}
     win = {}
     with pysam.AlignmentFile(bam or os.path.join(out, "work", f"{sample}.bam")) as bf:
@@ -108,7 +108,7 @@ def test_simulated_pool(sim):
     conv = truth[truth["kind"] == "conversion"]
     assert len(conv) >= 5 and not (set(conv["read"]) & called)
     # chimeras are set aside by the supplementary rule, never counted
-    cx = tables.read_table(os.path.join(out, "complex_reads.tsv"))
+    cx = tables.read_table(os.path.join(out, "details", "complex_reads.tsv"))
     chim = set(truth.loc[truth["kind"] == "chimera", "read"])
     assert not (chim & called)
     assert len(chim & set(cx.loc[cx["reason"] == "supplementary", "read"])) >= 0.8 * len(chim)
@@ -151,7 +151,7 @@ def test_simulated_pool(sim):
     true = 1e6 * len(callable_) / pool["informative_span_bp"]
     assert pool["crossovers_per_mb_lower"] < true < pool["crossovers_per_mb_upper"]
     assert 0.003 < meta.extra["fitted_error"] < 0.05
-    power = tables.read_table(os.path.join(out, "power.tsv"))
+    power = tables.read_table(os.path.join(out, "details", "power.tsv"))
     assert list(power.columns) == ["chrom", "n_planted", "n_detectable", "recall", "recall_lo", "recall_hi",
                                    "median_width", "false_hit", "scope"]
     total, power = power.iloc[-1], power.iloc[:-1]
@@ -249,19 +249,19 @@ def test_empty_inputs(small):
     assert len(model.read_crossovers(out)) == 0
     meta = model.read_meta(out)
     assert meta.n_units == 0 and any("no marker" in n for n in meta.notes)
-    nc = pd.read_csv(os.path.join(out, "nocall.bed"), sep="\t", header=None)
+    nc = pd.read_csv(os.path.join(out, "details", "nocall.bed"), sep="\t", header=None)
     assert sorted(zip(nc[0], nc[1], nc[2])) == [("a", 0, 20_000), ("b", 0, 20_000)]
     samples = pd.read_csv(os.path.join(out, "samples.tsv"), sep="\t")
     assert samples["crossover_reads"].tolist() == [0]
-    assert len(tables.read_table(os.path.join(out, "power.tsv"))) == 0
-    with gzip.open(os.path.join(out, "reads_evidence.tsv.gz"), "rt") as fh:
+    assert len(tables.read_table(os.path.join(out, "details", "power.tsv"))) == 0
+    with gzip.open(os.path.join(out, "details", "reads_evidence.tsv.gz"), "rt") as fh:
         assert fh.read().split("\n")[0] == "sample\tread\tchrom\tkind\tpos\tallele"
 
 
 def test_reads_evidence_written(sim):
     out = sim["out"]
     xo = model.read_crossovers(out)
-    ev = pd.read_csv(os.path.join(out, "reads_evidence.tsv.gz"), sep="\t")
+    ev = pd.read_csv(os.path.join(out, "details", "reads_evidence.tsv.gz"), sep="\t")
     assert list(ev.columns) == ["sample", "read", "chrom", "kind", "pos", "allele"]
     assert set(ev["sample"]) == {"pollen"}
     assert set(ev["kind"]) == {"crossover", "parental"} and set(ev["allele"]) <= {1, 2}
@@ -310,11 +310,11 @@ def test_chunks_and_resume(sim):
         counts = ["reads", "informative_reads", "crossover_reads", "complex_reads", "informative_span_bp"]
         assert sa[counts].equals(sb[counts])
         assert np.allclose(sa["expected_crossovers"], sb["expected_crossovers"], rtol=1e-6)
-        ca = tables.read_table(os.path.join(out, "complex_reads.tsv"))
-        cb = tables.read_table(os.path.join(out2, "complex_reads.tsv"))
+        ca = tables.read_table(os.path.join(out, "details", "complex_reads.tsv"))
+        cb = tables.read_table(os.path.join(out2, "details", "complex_reads.tsv"))
         assert sorted(ca["read"]) == sorted(cb["read"])
-        ea = pd.read_csv(os.path.join(out, "reads_evidence.tsv.gz"), sep="\t")
-        eb = pd.read_csv(os.path.join(out2, "reads_evidence.tsv.gz"), sep="\t")
+        ea = pd.read_csv(os.path.join(out, "details", "reads_evidence.tsv.gz"), sep="\t")
+        eb = pd.read_csv(os.path.join(out2, "details", "reads_evidence.tsv.gz"), sep="\t")
         key = lambda e: sorted(map(tuple, e.loc[e["kind"] == "crossover"].to_numpy().tolist()))
         assert key(ea) == key(eb)
         # resume: one stretch's cache lost
@@ -366,7 +366,7 @@ def test_plant_once_after_last_round(sim):
     assert [c[:2] for c in calls] == ([("_extract", c) for c in chroms] + [("_call_chunk", c) for c in chroms] * 2
                                       + [("_plant_chunk", c) for c in chroms])
     assert all(c[2] < 60 * K.PLANTED_PER_CHROM + 4096 for c in calls if c[0] == "_plant_chunk")
-    pw = tables.read_table(os.path.join(out, "power.tsv"))
+    pw = tables.read_table(os.path.join(out, "details", "power.tsv"))
     assert pw["chrom"].tolist() == ["chr1", "chr2", "chr3", "chr4", "all"]
     assert pw["n_planted"].tolist() == [K.PLANTED_PER_CHROM] * 4 + [4 * K.PLANTED_PER_CHROM]
 
@@ -381,7 +381,7 @@ def test_run_without_crossovers(tmp_path):
     assert _run(["pool", "-r", p["ref"], "--pool", f"pollen={p['pool']}", "--parent1", p["hap1"], "--parent2",
                  p["hap2"], "-o", out, "-t", "1"]) == 0
     assert len(model.read_crossovers(out)) == 0
-    pw = tables.read_table(os.path.join(out, "power.tsv"))
+    pw = tables.read_table(os.path.join(out, "details", "power.tsv"))
     assert pw["recall"].iloc[-1] > 0.8
     r = pd.read_csv(os.path.join(out, "samples.tsv"), sep="\t").iloc[0]
     assert r["crossovers_per_mb"] == 0
@@ -443,14 +443,14 @@ def test_small_sequences_packed_and_resumed(tmp_path):
     assert len(opened[1000]) - len(opened[4]) == len(alone) - len(packs)
     files = [len([f for f in work(o) if ".pollen." in f]) for o in (packed, single)]
     assert files[0] / len(packs) == files[1] / len(alone)
-    same = ["crossovers.tsv", "crossovers.bed", "complex_reads.tsv", "samples.tsv", "markers.bed.gz",
-            "markers_dropped.bed.gz", "nocall.bed", "reads_evidence.tsv.gz"]
+    same = ["crossovers.tsv", "crossovers.bed", "details/complex_reads.tsv", "samples.tsv", "details/markers.bed.gz",
+            "details/markers_dropped.bed.gz", "details/nocall.bed", "details/reads_evidence.tsv.gz"]
     assert len(model.read_crossovers(packed)) >= 40
     assert [f for f in same if _content(packed, f) != _content(single, f)] == []
-    pw = tables.read_table(os.path.join(packed, "power.tsv"))
+    pw = tables.read_table(os.path.join(packed, "details", "power.tsv"))
     assert pw["chrom"].tolist() == [*sizes, "all"] and pw.index[pw["scope"] == "run"].tolist() == [len(sizes)]
     ex = model.Exposure.load(os.path.join(packed, "work", "exposure.npz"))
-    gaps = lambda o: pd.read_csv(os.path.join(o, "nocall.bed"), sep="\t", header=None, dtype={0: str})
+    gaps = lambda o: pd.read_csv(os.path.join(o, "details", "nocall.bed"), sep="\t", header=None, dtype={0: str})
     for i, c in enumerate(("big", "s0", "s#3", "s11", "all")):
         # without the site test: a sequence alone has a background rate of its own
         o = run(f"one{i}", 1000, bam, chroms=(c,), sites=False)
@@ -473,7 +473,7 @@ def test_small_sequences_packed_and_resumed(tmp_path):
     again = []
     out = run("stopped", 4, bam, again)
     assert [c[1] for c in again if c[0] == "_extract"] == packs[2:]
-    assert [f for f in [*same, "power.tsv", "work/planted.tsv"] if _content(packed, f) != _content(out, f)] == []
+    assert [f for f in [*same, "details/power.tsv", "work/planted.tsv"] if _content(packed, f) != _content(out, f)] == []
 
 
 @pytest.mark.parametrize("value", ["0", "-3000", "1.5", "x"])

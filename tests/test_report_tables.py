@@ -234,7 +234,7 @@ def test_report_never_holds_a_large_table_whole(tmp_path, monkeypatch):
         assert held.get(name, 0) <= CHUNK, (name, held.get(name))
     assert held.get("complex_reads.tsv", 0) > 0                     # it was read, in chunks
     with open(os.path.join(d, "summary.md")) as fh:
-        assert f"Reads set aside (complex_reads.tsv): {N_ROWS:,} aligned in two places" in fh.read()
+        assert f"Reads set aside (details/complex_reads.tsv): {N_ROWS:,} aligned in two places" in fh.read()
     assert not {"blocks", "reads_evidence", "complex_reads", "nocall", "markers", "switches"} & set(run)
     want = {"blocks": "blocks.tsv.gz", "reads_evidence": "reads_evidence.tsv.gz", "complex_reads": "complex_reads.tsv",
             "nocall": "nocall.bed", "markers": "markers.bed.gz", "switches": "switches.tsv.gz"}
