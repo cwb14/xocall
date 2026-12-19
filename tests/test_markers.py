@@ -246,6 +246,147 @@ def test_infer_cross_refuses_when_designs_look_alike(tmp_path):
     assert "--cross" in msg and "bc" in msg and "f1" in msg
 
 
+@pytest.mark.parametrize("cross", ["f2", "bc"])
+def test_infer_cross_parent_that_looks_heterozygous(tmp_path, cross):
+    # collapsed repeats: 400 sites at which every sample, the inbred parents too, shows both alleles. A third of the
+    # sites where the parents differ then look heterozygous in a parent; the offspring at the other sites decide
+    vcf, truth = simulate_family(cross, 24, SIZES, 5e-4, 12.0, 0.005, seed=21, out=str(tmp_path / "x.vcf.gz"),
+                                 decoys={"paralog": 400})
+    roles = truth.attrs["roles"]
+    obs = [observe.read_vcf_chrom(vcf, c, list(roles)) for c in SIZES]
+    got, reason = markers.infer_cross(obs, roles)
+    assert got == cross and "looks heterozygous" in reason
+
+
+def test_infer_cross_outbred_parents_with_collapsed_repeats(tmp_path):
+    vcf, truth = simulate_family("f1", 24, SIZES, 5e-4, 12.0, 0.005, seed=22, out=str(tmp_path / "x.vcf.gz"),
+                                 decoys={"paralog": 400, "intercross": 150})
+    roles = truth.attrs["roles"]
+    assert markers.infer_cross([observe.read_vcf_chrom(vcf, c, list(roles)) for c in SIZES], roles)[0] == "f1"
+
+
+def _reads(rng, g, depth, error=0.005):
+    """Read counts (ref, alt) of genotypes g (0, 1, 2 copies of the alternative allele) at Poisson depths."""
+    d = rng.poisson(depth, g.shape)
+    alt = rng.binomial(d, np.array([error, 0.5, 1 - error])[g])
+    return d - alt, alt
+
+
+def _outcross(rng, m, n, fixed=0.0):
+    """Genotypes (parent 1, parent 2, n offspring) of two outbred parents at m sites: the parents fixed for different
+    alleles at a share `fixed` of them, else one parent, either with equal chance, heterozygous."""
+    kind = rng.choice(3, size=m, p=[fixed, (1 - fixed) / 2, (1 - fixed) / 2])
+    z = rng.integers(0, 2, m)
+    p1 = np.where(kind == 1, 1, 2 * z)
+    p2 = np.where(kind == 2, 1, np.where(kind == 0, 2 - 2 * z, 2 * z))
+    kids = [rng.binomial(1, np.repeat(p[:, None] / 2, n, axis=1)) for p in (p1, p2)]
+    return np.column_stack([p1, p2, kids[0] + kids[1]])
+
+
+@pytest.mark.parametrize("parent_depth", [6, 10])
+def test_infer_cross_outbred_parents_whose_reads_missed_an_allele(parent_depth):
+    # 20,000 sites, one parent heterozygous at each. At hundreds of them its reads show one allele only, so that both
+    # parents look homozygous and different, and the offspring there look like an F2 (1:2:1 pooled over both parents)
+    rng = np.random.default_rng(7)
+    n = 24
+    ref, alt = _reads(rng, _outcross(rng, 20_000, n), np.r_[parent_depth, parent_depth, [3] * n])
+    samples = ["P1", "P2"] + [f"o{i}" for i in range(n)]
+    roles = dict(zip(samples, ["parent1", "parent2"] + ["offspring"] * n))
+    got, reason = markers.infer_cross([_obs(ref, alt, samples=samples)], roles)
+    assert got == "f1" and "outbred" in reason
+
+
+def test_infer_cross_outbred_parents_from_genotype_calls():
+    # calls made from three reads: a heterozygote is often called homozygous, in the parents and in the offspring,
+    # and a call does not say how many reads it had
+    rng = np.random.default_rng(8)
+    n = 24
+    ref, alt = _reads(rng, _outcross(rng, 20_000, n, fixed=0.1), 3)
+    g = np.where(alt == 0, 0, np.where(ref == 0, 2, 1))
+    seen = ref + alt > 0
+    samples = ["P1", "P2"] + [f"o{i}" for i in range(n)]
+    roles = dict(zip(samples, ["parent1", "parent2"] + ["offspring"] * n))
+    obs = _obs(np.where(seen, 2 - g, 0), np.where(seen, g, 0), samples=samples)
+    obs.gt_only = True
+    assert markers.infer_cross([obs], roles)[0] == "f1"
+
+
+def test_misread_odds_of_heterozygotes():
+    odds = markers._misread_odds(np.array([1, 5, 12, 40, 5]), 0.0)
+    assert np.isinf(odds[0]) and odds[1] == odds[4]         # one read never shows a heterozygote
+    assert odds[1] >= 2 / 2 ** 5 / (1 - 2 / 2 ** 5) and odds[2] < 0.01
+    assert odds[3] == pytest.approx(2 * 760_099 / 2 ** 40, rel=1e-4)       # at most 5 of 40 reads on one allele
+    assert (markers._misread_odds(np.array([5, 12]), 0.2) > odds[1:3]).all()     # uneven reads hide more of them
+
+
+def test_infer_cross_f2_without_parents_among_collapsed_repeats():
+    # 40 F2 plants at 10x; at a fifth of the sites every plant shows both alleles at twice the depth. These sites are
+    # surely heterozygous in all plants: they segregate in no cross and speak against none
+    rng = np.random.default_rng(9)
+    n = 40
+    ref, alt = _reads(rng, rng.choice(3, size=(4000, n), p=(0.25, 0.5, 0.25)), 10)
+    ref2, alt2 = _reads(rng, np.ones((1000, n), dtype=np.int64), 20)
+    order = rng.permutation(5000)
+    obs = _obs(np.concatenate([ref, ref2])[order], np.concatenate([alt, alt2])[order])
+    assert markers.infer_cross([obs], {f"o{i}": "offspring" for i in range(n)})[0] == "f2"
+
+
+def test_pooled_shares_converge_at_low_depth():
+    rng = np.random.default_rng(10)
+    g = rng.choice(3, size=300_000, p=(0.25, 0.5, 0.25))
+    ref, alt = _reads(rng, g, 0.2)
+    ll = np.stack(markers.geno_loglik(ref, alt, 0.0), axis=-1)
+    assert np.allclose(markers._pooled_shares(ll[ref + alt > 0]), (0.25, 0.5, 0.25), atol=0.04)
+
+
+def test_infer_cross_backcross_without_parents_is_not_an_outcross():
+    # 12 plants at 4x: some 1:1 sites look 1:2:1. Counted at face value they would show two heterozygous parents
+    wrong = []
+    for seed in range(8):
+        rng = np.random.default_rng(100 + seed)
+        n, obs = 12, []
+        for c in range(5):
+            turns = rng.random((1600, n)) < 1 / 1600
+            turns[0] = rng.random(n) < 0.5
+            g = np.cumsum(turns, axis=0) % 2
+            flip = rng.random(1600) < 0.5                    # the recurrent parent carries either allele
+            ref, alt = _reads(rng, np.where(flip[:, None], g, 2 - g), 4)
+            obs.append(_obs(ref, alt, chrom=f"c{c}"))
+        try:
+            wrong.append((seed, markers.infer_cross(obs, {f"o{i}": "offspring" for i in range(n)})[0]))
+        except SystemExit as e:
+            assert "bc" in str(e)
+    assert len(wrong) <= 1, wrong
+
+
+def test_planted_classes_follow_depth():
+    rng = np.random.default_rng(1)
+    zero = np.zeros((2000, 24), dtype=np.int64)
+    deep = np.diag(markers.planted_classes(rng.poisson(12, zero.shape), zero, 0.0, False))
+    thin = np.diag(markers.planted_classes(rng.poisson(0.8, zero.shape), zero, 0.0, False))
+    assert (deep > 0.85).all()                 # 1:1, 1:2:1 and two homozygous classes are all recognized
+    assert thin[0] < 0.05 and thin[1] < 0.05   # one read per plant: a 1:2:1 site looks like one heterozygous genotype
+    assert (np.diag(markers.planted_classes(np.full(zero.shape, 2), zero, 0.0, True)) > 0.85).all()
+
+
+def test_infer_cross_names_no_design_from_an_unrepresentative_remainder():
+    # 150 F2 plants at 0.8 reads per site, no parent, and 400 collapsed repeats in which every plant shows the second
+    # allele in a fifth of its reads. The repeats are the only sites that surely "segregate" (as if 1:1): they must
+    # not pass for the family, neither as a design (two heterozygous parents) nor as a hint (bc or f1)
+    rng = np.random.default_rng(5)
+    n = 150
+    g = rng.choice(3, size=(3000, n), p=(0.25, 0.5, 0.25))
+    depth = rng.poisson(0.8, g.shape)
+    alt = rng.binomial(depth, np.array([0.01, 0.5, 0.99])[g])
+    rep_depth = rng.poisson(1.6, (400, n))
+    rep_alt = rng.binomial(rep_depth, 0.2)
+    order = rng.permutation(3400)
+    obs = _obs(np.concatenate([depth - alt, rep_depth - rep_alt])[order], np.concatenate([alt, rep_alt])[order])
+    with pytest.raises(SystemExit) as e:
+        markers.infer_cross([obs], {f"o{i}": "offspring" for i in range(n)})
+    assert "--cross (f1 or f2 or bc or ril or dh)" in str(e.value) and "stands for" in str(e.value)
+
+
 def test_infer_cross_single_offspring_with_parents(tmp_path):
     vcf, truth = simulate_family("f2", 1, {"c1": 3_000_000, "c2": 3_000_000, "c3": 3_000_000}, 5e-4, 15.0, 0.005,
                                  seed=16, out=str(tmp_path / "x.vcf.gz"), morgans=1.5)

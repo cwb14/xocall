@@ -13,7 +13,7 @@ import numpy as np
 from numba import njit
 from scipy import sparse
 from scipy.ndimage import median_filter
-from scipy.optimize import minimize, minimize_scalar
+from scipy.optimize import minimize, minimize_scalar, nnls
 from scipy.special import betaln, gammaln
 from scipy.stats import binom, chi2, poisson
 
@@ -29,6 +29,9 @@ _EM_ROUNDS = 12                       # rounds of the class-frequency fit (conve
 _INFER_SITES = 50_000                 # sites used to infer the cross (evenly spaced; shares to within 1%)
 _FIT_CELLS = 500_000                  # heterozygous observations used to fit the allele balance
 _POOL_CELLS = 1_000_000               # sample x site cells used for genome-wide class shares
+_POOL_ROUNDS = 100_000                # most rounds of the genome-wide class-share fit, stopped when a round moves
+_POOL_TOL = 1e-7                      # no share by more than this (a share then is right to about 1e-4 at 0.1x)
+_PLANT_SITES = 2_000                  # sites planted per class to see what the cross inference can recognize
 _COPY_CELLS = 20_000_000              # sample x site cells used to find samples of one individual (0.5 GB)
 _LN10 = np.log(10.0)
 
@@ -631,17 +634,26 @@ def _nearest_design(pi) -> str | None:
 
 
 def _pooled_shares(ll: np.ndarray) -> np.ndarray:
-    """Class shares over all cells (rows of ll: log-likelihood of three classes), by EM."""
+    """Class shares over all cells (rows of ll: log-likelihood of three classes), by EM run to convergence over the
+    distinct kinds of cells. A cell with one read says only which allele it drew, so at low depth the share of
+    heterozygotes rests on the few cells with more reads and the fit moves slowly: stopped early it would still
+    lie near its starting point."""
     ll = ll[np.isfinite(ll).any(axis=1) & (np.ptp(ll, axis=1) > 0)]
     if ll.shape[0] == 0:
         return np.full(3, np.nan)
     if ll.shape[0] > _POOL_CELLS:
         ll = ll[np.linspace(0, ll.shape[0] - 1, _POOL_CELLS).astype(np.int64)]
-    lik = np.exp(ll - ll.max(axis=1, keepdims=True))
+    kinds, count = np.unique(ll, axis=0, return_counts=True)
+    lik = np.exp(kinds - kinds.max(axis=1, keepdims=True))
+    weight = count / count.sum()
     pi = np.full(3, 1 / 3)
-    for _ in range(50):
+    for _ in range(_POOL_ROUNDS):
         w = lik * pi
-        pi = (w / w.sum(axis=1, keepdims=True)).mean(axis=0)
+        new = weight @ (w / w.sum(axis=1, keepdims=True))
+        done = np.abs(new - pi).max() < _POOL_TOL
+        pi = new
+        if done:
+            break
     return pi
 
 
@@ -719,6 +731,66 @@ def f1_units_lod(r, a, rho: float, called, group, kind, fits) -> tuple[float, in
     w = np.linspace(0.0, 1.0, 201)[1:-1, None]
     tot = (np.logaddexp(np.log(w) + per[None, :] * _LN10, np.log1p(-w)) / _LN10).sum(axis=1)
     return float(max(0.0, tot.max(), per.sum())), int(n_units)
+
+
+def _misread_odds(depth, rho: float) -> np.ndarray:
+    """Per depth: heterozygotes that _genotype takes for homozygous, per heterozygote it recognizes, when the reads
+    of the two alleles are drawn at the overdispersion rho."""
+    depth = np.asarray(depth, dtype=np.int64)
+    out = np.zeros(depth.shape)
+    for d in np.unique(depth):
+        k = np.arange(d + 1, dtype=np.float64)
+        log_c = -np.log(d + 1.0) - betaln(d - k + 1.0, k + 1.0)
+        if rho > 0:
+            s = (1.0 / rho - 1.0) / 2.0
+            prob = np.exp(log_c + betaln(k + s, d - k + s) - betaln(s, s))
+        else:
+            prob = np.exp(log_c - d * np.log(2.0))
+        seen = float(prob[_genotype(d - k, k, rho) == 1].sum())
+        out[depth == d] = (1.0 - min(seen, 1.0)) / seen if seen > 0 else np.inf
+    return out
+
+
+def _site_classes(ro, ao, rho: float, called):
+    """Per site: the class fits (_model_fits); the pattern whose expected class shares are nearest to its fitted
+    shares (0: 1:1, 1: 1:2:1, 2: two homozygous classes); and whether it surely segregates (a Mendelian pattern
+    LOD_MIN more likely than one genotype in all offspring)."""
+    fits = _model_fits(ro, ao, rho, False, called)
+    centers = np.array([_MODELS["tc_alt"], _MODELS["tc_ref"], _MODELS["f2"], _MODELS["hh"]])
+    best = np.array([0, 0, 1, 2])[np.abs(fits["pi"][:, None, :] - centers[None]).sum(axis=-1).argmin(axis=1)]
+    single = np.max([fits[k] for k in _SINGLE], axis=0)
+    sure = np.max([fits[k] for k in ("tc_alt", "tc_ref", "f2", "hh_free")], axis=0) - single >= fc.LOD_MIN * _LN10
+    return fits, best, sure
+
+
+def planted_classes(ro, ao, rho: float, called, seed: int = 0) -> np.ndarray:
+    """What the site rule (_site_classes) makes of sites of a known class at the depths of this family. For each
+    class (rows: 1:1, 1:2:1, two homozygous classes) _PLANT_SITES sites are planted: every offspring draws a
+    genotype at the class shares and its reads at the depth it has at a real site drawn at random (read error
+    ERROR_PRIOR, heterozygotes at the fitted allele balance; a genotype call is wrong at ERROR_PRIOR). Returns
+    (3, 3): the share of the planted sites of each class called surely segregating as each class (columns)."""
+    rng = np.random.default_rng(seed)
+    depth = np.asarray(ro) + np.asarray(ao)
+    out = np.zeros((3, 3))
+    if depth.shape[0] == 0:
+        return out
+    n = depth[rng.integers(0, depth.shape[0], _PLANT_SITES)].astype(np.int64)
+    s_bal = (1.0 / rho - 1.0) / 2.0 if rho > 0 else None
+    for k, shares in enumerate((_MODELS["tc_alt"], _MODELS["f2"], _MODELS["hh"])):
+        g = rng.choice(3, size=n.shape, p=shares)
+        if called is True:
+            wrong = rng.random(n.shape) < fc.ERROR_PRIOR
+            g = np.where(wrong, (g + rng.integers(1, 3, n.shape)) % 3, g)
+            alt = np.where(n > 0, g, 0)
+            ref = np.where(n > 0, 2 - g, 0)
+        else:
+            het = rng.beta(s_bal, s_bal, n.shape) if s_bal else np.full(n.shape, 0.5)
+            p_alt = np.where(g == 0, fc.ERROR_PRIOR, np.where(g == 2, 1.0 - fc.ERROR_PRIOR, het))
+            alt = rng.binomial(n, p_alt)
+            ref = n - alt
+        _, best, sure = _site_classes(ref, alt, rho, called is True)
+        out[k] = [((best == c) & sure).mean() for c in range(3)]
+    return out
 
 
 def _ask(why: str, candidates: list[str]) -> SystemExit:
@@ -811,14 +883,21 @@ def infer_cross(obs_list: list[Obs], roles: dict[str, str], technology: str | No
     designs, exits and asks for --cross.
 
     gametes   a sample has the role 'gametes', or every offspring genotype is haploid
-    both parents given: the parents are homozygous for different alleles at >= DESIGN_SHARE of the sites
-              where they differ -> an inbred design, named from the shares of the three genotype
-              classes over all offspring and sites (f2 1:2:1, bc 1:1:0, ril or dh 1:0:1), if the shares
-              lie closer to one design than halfway to the next; a parent is heterozygous at half or
-              more of those sites -> f1
+    both parents given: the offspring decide, at the sites where the parents are homozygous for different
+              alleles: an inbred design, named from the shares of the three genotype classes over all
+              offspring and those sites (f2 1:2:1, bc 1:1:0, ril or dh 1:0:1), if the shares lie closer to
+              one design than halfway to the next. When a parent looks heterozygous at more than
+              1 - DESIGN_SHARE of the sites where the parents differ (collapsed repeats make an inbred
+              parent look so), only sites where each parent is homozygous at a depth of absent_depth or
+              more count, or by the calls of a parent never called heterozygous; and only when misread
+              heterozygotes (_misread_odds) are at most 1 - DESIGN_SHARE of them. No design fits and a
+              parent is heterozygous at half or more of the sites -> f1
     otherwise from the class ratios among the offspring site by site: 1:2:1 -> f2; two homozygous
               classes -> ril or dh; 1:1 sites together with 1:2:1 sites -> f1; only 1:1 sites -> f1 or
-              bc cannot be told apart
+              bc cannot be told apart. The shares are taken among the sites that surely segregate, each
+              class corrected for how often sites of it planted at the family's own depths are recognized or
+              mistaken for another (planted_classes); when the sites so counted do not stand for
+              DESIGN_SHARE of the sites that may segregate, the exit names every design
     f1 against f2 is decided by independent linkage blocks, not sites (f1_units_lod, LOD_MIN); below that
     the exit asks for --cross f1 or f2.
     Two homozygous classes are named 'ril' only when heterozygous genotypes run along lines beyond what
@@ -844,9 +923,13 @@ def infer_cross(obs_list: list[Obs], roles: dict[str, str], technology: str | No
     a = np.concatenate([_dense(o.ad_alt, o.chrom)[::every] for o in obs_list])
     group = np.concatenate([np.full(o.pos[::every].size, i) for i, o in enumerate(obs_list)])
     called = any(o.pos.size for o in obs_list) and all(o.gt_only for o in obs_list if o.pos.size)
-    if (technology or infer_technology(obs_list, roles)[0]) == "dna" and not called:
+    # cells that hold a genotype call instead of reads (an assembly, a VCF without depths)
+    gt = np.concatenate([np.asarray(o.called)[::every].astype(bool) if getattr(o, "called", None) is not None
+                         else np.full((o.pos[::every].size, len(samples)), bool(o.gt_only)) for o in obs_list])
+    dna = (technology or infer_technology(obs_list, roles)[0]) == "dna"
+    if dna and not called:
         keep = ~_excess_depth((r + a)[:, off])
-        r, a, group = r[keep], a[keep], group[keep]
+        r, a, group, gt = r[keep], a[keep], group[keep], gt[keep]
     ro, ao = r[:, off], a[:, off]
     rho = 0.0 if called else fit_het_dispersion(ro, ao)
     n_off = len(off)
@@ -857,43 +940,94 @@ def infer_cross(obs_list: list[Obs], roles: dict[str, str], technology: str | No
         inbred = seen & (g1 != 1) & (g2 != 1)
         if seen.sum() >= 1 / fc.ERROR_PRIOR:
             share = inbred.sum() / seen.sum()
-            if share >= fc.DESIGN_SHARE:
+            sites, where = inbred, f"parents homozygous and different at {share:.0%} of sites"
+            if share < fc.DESIGN_SHARE:
+                # A parent that looks heterozygous need not be: sequence that is collapsed in the reference shows
+                # two alleles in an inbred line too. The offspring are asked instead, at the sites where each parent
+                # is homozygous with enough reads. A call says nothing of its reads, so calls count only for a parent
+                # that is never called heterozygous (an assembly).
+                deep = absent_depth(rho)
+                n_par = [r[:, c] + a[:, c] for c in (p1, p2)]
+                plain = [((g == 1) & seen & gt[:, c]).sum() <= fc.ERROR_PRIOR * (seen & gt[:, c]).sum()
+                         for g, c in ((g1, p1), (g2, p2))]
+                sure = [np.where(gt[:, c], plain[i], n_par[i] >= deep) for i, c in enumerate((p1, p2))]
+                sites = inbred & sure[0] & sure[1]
+                # Two outbred parents have such sites too: heterozygotes whose reads missed an allele, and the offspring
+                # then look like an F2 or a backcross. Their number follows from the heterozygotes that were seen at
+                # the same depths; a misread one shows either allele, the one the other parent lacks half the time.
+                both = seen & sure[0] & sure[1]
+                odds = [np.where(gt[both, c], 0.0, _misread_odds(np.where(gt[both, c], 0, n_par[i][both]), rho))
+                        for i, c in enumerate((p1, p2))]
+                h1, h2 = g1[both] == 1, g2[both] == 1
+                misread = 0.5 * (odds[0][h1 & ~h2].sum() + odds[1][h2 & ~h1].sum() + (odds[0] * odds[1])[h1 & h2].sum())
+                if misread > (1 - fc.DESIGN_SHARE) * sites.sum():
+                    sites = np.zeros_like(sites)
+                where = (f"a parent looks heterozygous at {1 - share:.0%} of the sites where the parents differ; "
+                         f"at the {int(sites.sum()):,} well-covered sites where both are homozygous and different")
+            if sites.sum() >= 1 / fc.ERROR_PRIOR:
                 # classes oriented by the parents: parent-1 homozygous, heterozygous, parent-2 homozygous
-                l_rr, l_ra, l_aa = geno_loglik(ro[inbred], ao[inbred], rho, called=called)
-                flip = (g2[inbred] == 0)[:, None]
+                l_rr, l_ra, l_aa = geno_loglik(ro[sites], ao[sites], rho, called=called)
+                flip = (g2[sites] == 0)[:, None]
                 ll = np.stack([np.where(flip, l_aa, l_rr), l_ra, np.where(flip, l_rr, l_aa)], axis=-1)
                 pi = _pooled_shares(ll.reshape(-1, 3))
                 text = "{:.0%}:{:.0%}:{:.0%}".format(*np.nan_to_num(pi))
                 design = _nearest_design(pi) if np.isfinite(pi).all() else None
-                if design is None:
-                    raise _ask(f"the parents look inbred, but the offspring genotype classes (parent 1 : "
-                               f"heterozygous : parent 2 = {text}) fit no design clearly", ["f2", "bc", "ril", "dh"])
                 if design == "ril":
-                    lines = _model_fits(ro[inbred], ao[inbred], rho, False, called)
+                    lines = _model_fits(ro[sites], ao[sites], rho, False, called)
                     two = np.abs(lines["pi"][:, None, :] - np.array(
                         [_MODELS["tc_alt"], _MODELS["tc_ref"], _MODELS["f2"], _MODELS["hh"]])[None]).sum(-1).argmin(1) == 3
-                    return _lines_design(ro[inbred][two], ao[inbred][two], group[inbred][two], rho, called,
-                                         f"parents homozygous and different at {share:.0%} of sites; offspring "
-                                         f"classes parent 1 : heterozygous : parent 2 = {text}")
-                return design, (f"parents homozygous and different at {share:.0%} of sites; offspring classes "
-                                f"parent 1 : heterozygous : parent 2 = {text}")
+                    return _lines_design(ro[sites][two], ao[sites][two], group[sites][two], rho, called,
+                                         f"{where}; offspring classes parent 1 : heterozygous : parent 2 = {text}")
+                if design is not None:
+                    return design, f"{where}; offspring classes parent 1 : heterozygous : parent 2 = {text}"
+                if share >= fc.DESIGN_SHARE:
+                    raise _ask(f"the parents look inbred, but the offspring genotype classes (parent 1 : "
+                               f"heterozygous : parent 2 = {text}) fit no design clearly", ["f2", "bc", "ril", "dh"])
             if share <= 0.5:
                 return "f1", (f"a parent is heterozygous at {1 - share:.0%} of the sites where the parents "
                               "differ: two outbred parents")
             raise _ask(f"the parents are homozygous for different alleles at {share:.0%} of the sites where "
-                       "they differ, too many for outbred and too few for inbred parents", list(CROSSES[:5]))
+                       "they differ, too many for outbred and too few for inbred parents, and the offspring do not "
+                       "settle it", list(CROSSES[:5]))
 
-    fits = _model_fits(ro, ao, rho, False, called)
-    # each site takes the pattern whose expected class shares are nearest to its fitted shares
-    centers = np.array([_MODELS["tc_alt"], _MODELS["tc_ref"], _MODELS["f2"], _MODELS["hh"]])
     names = ["tc", "f2", "hh"]
-    best = np.array([0, 0, 1, 2])[np.abs(fits["pi"][:, None, :] - centers[None]).sum(axis=-1).argmin(axis=1)]
-    single = np.max([fits[k] for k in _SINGLE], axis=0)
-    sure = np.max([fits[k] for k in ("tc_alt", "tc_ref", "f2", "hh_free")], axis=0) - single >= fc.LOD_MIN * _LN10
+    fits, best, sure = _site_classes(ro, ao, rho, called)
     n_sure = int(sure.sum())
+    # What the family could show: sites of each class planted at its own depths. A class of which fewer than
+    # 1 / ERROR_PRIOR sure sites were expected, had it made up DESIGN_SHARE of the sites, is hidden: its sites cannot
+    # be counted. The other classes are counted among the sure sites, each weighted by how often its sites are
+    # recognized, and for what each is mistaken for. A design is named or hinted only when the sites so counted stand
+    # for DESIGN_SHARE of the sites at which the family may segregate (not one homozygous genotype in every offspring,
+    # and not surely a heterozygous one, at LOD_MIN): then no hidden class can make up the genome. Otherwise the sure sites are an unrepresentative remainder (collapsed
+    # repeats look like 1:1 sites), and the exit names every design.
+    planted = planted_classes(ro, ao, rho, called)
+    hidden = ro.shape[0] * fc.DESIGN_SHARE * np.diag(planted) < 1 / fc.ERROR_PRIOR
+    counts = np.array([((best == i) & sure).sum() for i in range(3)], dtype=np.float64)
+    weight = np.zeros(3)
+    if not hidden.all():                                     # the numbers of sites that give these counts
+        weight[~hidden] = nnls(planted[~hidden].T, counts)[0]
+    mendel = np.max([fits[k] for k in ("tc_alt", "tc_ref", "f2", "hh_free")], axis=0)
+    all_het = fits["RA"] - mendel >= fc.LOD_MIN * _LN10
+    n_poly = int(((fits["free"] - np.maximum(fits["RR"], fits["AA"]) >= fc.LOD_MIN * _LN10) & ~all_het).sum())
+    if n_poly < 1 / fc.ERROR_PRIOR or weight.sum() < fc.DESIGN_SHARE * n_poly:
+        if n_poly < 1 / fc.ERROR_PRIOR:
+            raise _ask(f"only {n_sure} sites clearly segregate among the {n_off} offspring", list(CROSSES[:5]))
+        stands = f"{weight.sum() / n_poly:.0%}"
+        if hidden.any():
+            words = ("1:1", "1:2:1", "in two homozygous classes")
+            what = " or ".join(words[i] for i in range(3) if hidden[i])
+            raise _ask(f"with {n_off} offspring at about {float((ro + ao).mean()):.1g} reads per site, a site that "
+                       f"segregates {what} would hardly ever be recognized, and the {n_sure:,} sites that clearly "
+                       f"segregate stand for only {stands} of the {n_poly:,} sites at which the offspring differ",
+                       list(CROSSES[:5]))
+        raise _ask(f"the offspring differ at {n_poly:,} of the sites looked at, but only {n_sure:,} of them clearly "
+                   f"segregate in a Mendelian ratio, which stands for {stands} of them even when each class is "
+                   f"counted by how often it is recognized at these depths", list(CROSSES[:5]))
     if n_sure < 1 / fc.ERROR_PRIOR:
         raise _ask(f"only {n_sure} sites clearly segregate among the {n_off} offspring", list(CROSSES[:5]))
-    share = {k: float(((best == i) & sure).sum() / n_sure) for i, k in enumerate(names)}
+    if not weight.sum():
+        raise _ask(f"the {n_sure:,} sites that clearly segregate fit no class", list(CROSSES[:5]))
+    share = {k: float(weight[i] / weight.sum()) for i, k in enumerate(names)}
     text = f"1:1 at {share['tc']:.0%}, 1:2:1 at {share['f2']:.0%}, two homozygous classes at {share['hh']:.0%}"
     if share["hh"] >= fc.DESIGN_SHARE:
         hh = (best == names.index("hh")) & sure

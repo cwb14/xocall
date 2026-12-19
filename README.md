@@ -142,7 +142,7 @@ A stopped run resumes where it left off when you repeat the command.
 ## Know the limits
 
 - **`family` needs enough offspring for its read depth.** At about 1x, Arabidopsis needed 24 plants with one parent sequenced and 36 with none. Smaller runs gave unreliable calls and said so with "Caution:".
-- **`family` may ask for the cross type.** In rice it could not tell the cross type from the reads and stopped, asking for `--cross`. Without a parent its hint named a backcross or an F1 for what was an F2, so give `--cross` when you know the cross.
+- **`family` asks for the cross type when the reads cannot show it.** With both parents sequenced it named the rice F2 by itself, at 1x and at 0.2x per plant. With one parent or none it stopped on every real family we tried at 1x or less (24 to 192 plants) and asked for `--cross`. Give `--cross` whenever you know the cross: a backcross of few plants without both parents can still be taken for an outcross.
 - **`pool` needs a control at low rates.** Pools without any crossover still read about 0.5 cM/Mb in simulations and 0.12 cM/Mb in real leaf DNA, so a rate below about 2 cM/Mb is trustworthy only with a control library. Reads of only 5 kb overstate the rate.
 - **`genomes` gives historical crossovers.** Nobody knows how many generations made them, so there are no cM and no interference. With several unrelated founders 76-90% of calls are real, and the run warns.
 - **`genomes` can misplace a crossover where the lines are nearly identical beside it.** On real reads, 3 of 60 crossovers were called 90-270 kb to one side, outside their stated interval, and 4 false calls fell next to two centromeres.

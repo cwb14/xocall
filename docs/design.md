@@ -72,4 +72,4 @@ Marker statuses in `markers.tsv.gz` that need a word: `allele_shares` (the marke
 - A VCF of variant sites only makes every base callable, so deleted or unmappable regions look identical and hide crossovers. A mask, an all-sites VCF or the reads remove this.
 - With one parent of an inbred cross, the other parent is assumed to carry the other allele at every site, which lets false markers in.
 - Historical crossovers (`genomes`) carry no cM and no interference. A pool gives no interference and no counts per individual.
-- The numbers in [benchmarks.md](benchmarks.md) come from simulated data without repeats or assembly errors, and from Arabidopsis for `family`.
+- The numbers in [benchmarks.md](benchmarks.md) come from simulated data without repeats or assembly errors, and from real reads of Arabidopsis and rice.

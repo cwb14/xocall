@@ -41,7 +41,7 @@ The offspring of a cross show the crossovers of their parents' meioses. You get 
 
 A VCF may come straight from `bcftools mpileup` or a gVCF caller: the placeholder alleles `<*>` and `<NON_REF>` that these write after the real allele are ignored. A file needs genotypes (`GT`) or allele depths (`AD`); with depths the run counts reads, with genotypes only each call counts as two reads. It may be bgzipped, plain text or BCF, and a VCF split by chromosome is given as several `--vcf` files, in which a sample of one name is one individual. Beside a VCF of the offspring, `--parents` also takes files: an assembly, reads, or the reference FASTA itself when the reference genome is that parent (`--parents ref.fa,P2.fa`). A barcoded single-cell BAM can also be given with `--gametes cells.bam` (repeatable) instead of a sample sheet.
 
-xocall works out the design (F2, backcross, RIL and so on) from the genotypes. When two designs fit the data equally well it stops and asks for `--cross`. In a family sample sheet the roles are `parent1`, `parent2`, `offspring`, `gametes`, `relative1` and `relative2`. Several rows with one name are libraries of one individual.
+xocall works out the design (F2, backcross, RIL and so on) from the genotypes. When two designs fit the data equally well, or the reads are too few to recognize one (often so at about 1x per plant without both parents), it stops and asks for `--cross`. In a family sample sheet the roles are `parent1`, `parent2`, `offspring`, `gametes`, `relative1` and `relative2`. Several rows with one name are libraries of one individual.
 
 ## Long reads of pooled gametes: crossovers on single molecules
 
